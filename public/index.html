@@ -4,7 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>SunoMaster - 专业级 Suno AI 音乐创作工作站</title>
-  <script>/*HOT_SNAPSHOT*/</script>
+  <script>/*HOT_SNAPSHOT*/
+    try {
+      var remembered = localStorage.getItem("sunomaster-workspace");
+      if (remembered && remembered !== "hot" && ["all", "composer", "lyric", "publish"].indexOf(remembered) >= 0 && (location.pathname === "/" || location.pathname === "")) {
+        document.documentElement.dataset.workspace = remembered;
+      }
+    } catch (e) {}
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -16,6 +23,12 @@
       text-rendering: optimizeLegibility;
       font-size: 14px;
     }
+    html[data-workspace] #module-hot { display: none; }
+    html[data-workspace="composer"] #module-composer,
+    html[data-workspace="lyric"] #module-lyric,
+    html[data-workspace="publish"] #module-publish { display: block; }
+    html[data-workspace="all"] #module-all { display: flex; }
+    html[data-workspace="all"] #main-pad { padding: 0 !important; max-width: none; }
     .top-rainbow-hairline {
       height: 3px;
       background: linear-gradient(90deg, #EF4444 0%, #F97316 20%, #F59E0B 40%, #10B981 60%, #06B6D4 80%, #8B5CF6 100%);
@@ -41,6 +54,120 @@
       transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .studio-box:hover { border-color: #CBD5E1; box-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.08); }
+    .promo-mode.is-on { border-color: #F97316; box-shadow: 0 0 0 2px #F97316; }
+    .promo-pick { position: relative; display: block; overflow: hidden; border-radius: 18px; border: 1px solid #E2E8F0; background: #0f172a; }
+    .promo-pick img { width: 100%; object-fit: cover; display: block; }
+    .promo-pick-port { width: 168px; flex: none; }
+    .promo-pick-port img { aspect-ratio: 9/16; }
+    .promo-pick-land { width: min(100%, 460px); flex: none; }
+    .promo-pick-land img { aspect-ratio: 16/9; }
+    .promo-pick .promo-badge { position: absolute; top: 10px; left: 10px; padding: 2px 8px; border-radius: 999px; background: rgba(15, 23, 42, .55); color: #fff; font-size: 11px; font-weight: 700; }
+    .promo-pick .promo-cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 36px 12px 12px; color: #fff; font-size: 14px; font-weight: 800; background: linear-gradient(transparent, rgba(15, 23, 42, .78)); }
+    .promo-back { color: #64748b; font-size: 13px; font-weight: 700; }
+    .promo-back:hover { color: #0f172a; }
+    .promo-kicker { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; color: #ea580c; }
+    .promo-photo-layout { display: grid; gap: 18px; align-items: start; }
+    @media (min-width: 900px) {
+      .promo-photo-layout { grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); }
+    }
+    .promo-stage-upload {
+      position: relative; display: flex; min-height: 420px; aspect-ratio: 3/4;
+      overflow: hidden; border-radius: 24px; cursor: pointer; color: #fff;
+      background:
+        radial-gradient(circle at 50% 18%, rgba(249, 115, 22, 0.55), transparent 42%),
+        linear-gradient(180deg, #1e293b, #0f172a);
+    }
+    .promo-file { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+    .promo-portrait { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .promo-upload-copy { position: relative; z-index: 1; margin: auto; max-width: 16rem; padding: 24px; text-align: center; }
+    .promo-stage-upload.is-filled .promo-upload-copy { display: none; }
+    .promo-upload-title { display: block; margin-top: 8px; font-size: 26px; line-height: 1.15; font-weight: 900; }
+    .promo-upload-sub { display: block; margin-top: 8px; font-size: 13px; line-height: 1.5; color: rgba(255, 255, 255, 0.72); }
+    .promo-song-upload {
+      position: relative; display: block; overflow: hidden; border-radius: 22px; cursor: pointer;
+      padding: 22px 22px 18px; border: 1px solid #fed7aa;
+      background: linear-gradient(180deg, #fff7ed 0%, #ffffff 70%);
+    }
+    .promo-song-upload .promo-upload-title { color: #0f172a; font-size: 22px; }
+    .promo-song-upload .promo-upload-sub { color: #64748b; }
+    .promo-side { display: flex; flex-direction: column; gap: 16px; }
+    .promo-library { padding-top: 2px; }
+    .promo-length-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .promo-aspect-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .promo-length {
+      border: 1px solid #e2e8f0; border-radius: 16px; background: #fff; padding: 12px 6px; text-align: center;
+    }
+    .promo-length-sec { display: block; font-size: 15px; font-weight: 900; color: #0f172a; }
+    .promo-length-price { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; color: #c2410c; }
+    .promo-length.is-on { background: #fff7ed; border-color: #f97316; box-shadow: 0 0 0 1px #f97316; }
+    .promo-quote { font-size: 14px; line-height: 1.5; color: #334155; }
+    .sunomv-stills { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
+    .sunomv-still { overflow: hidden; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; }
+    .sunomv-still img { display: block; width: 100%; aspect-ratio: 9/16; object-fit: cover; background: #0f172a; }
+    .sunomv-stills.is-land .sunomv-still img { aspect-ratio: 16/9; }
+    .sunomv-stills.is-square .sunomv-still img { aspect-ratio: 1/1; }
+    .sunomv-still figcaption { padding: 8px 10px 10px; font-size: 12px; line-height: 1.45; color: #334155; }
+    .sunomv-hold { display: flex; align-items: flex-end; width: 100%; aspect-ratio: 9/16; padding: 10px; background: #0f172a; color: #fff; font-size: 12px; font-weight: 700; }
+    .sunomv-stills.is-land .sunomv-hold { aspect-ratio: 16/9; }
+    .sunomv-stills.is-square .sunomv-hold { aspect-ratio: 1/1; }
+    .sunomv-lines { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; max-height: 560px; overflow: auto; }
+    .sunomv-line {
+      display: flex; flex-direction: column; gap: 6px; width: 100%;
+      padding: 8px; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; text-align: left;
+    }
+    .sunomv-line img, .sunomv-line .sunomv-hold { width: 100%; aspect-ratio: 9/16; object-fit: cover; border-radius: 10px; }
+    .sunomv-line.is-on { border-color: #f97316; background: #fff7ed; }
+    .sunomv-line time { font-size: 12px; font-weight: 800; color: #c2410c; }
+    .sunomv-line span { font-size: 12px; line-height: 1.4; color: #334155; }
+    .sunomv-clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+    .sunomv-clips video, #sunomv-cut { width: 100%; border-radius: 14px; background: #0f172a; }
+    .sunomv-clips video { aspect-ratio: 9/16; object-fit: cover; }
+    .sunomv-steps { display: grid; gap: 8px; }
+    @media (min-width: 720px) { .sunomv-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .sunomv-step { padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 16px; background: #fff; }
+    .sunomv-step b { display: block; font-size: 14px; color: #0f172a; }
+    .sunomv-step span { display: block; margin-top: 4px; font-size: 12px; line-height: 1.45; color: #64748b; }
+    .sunomv-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: #f1f5f9; }
+    .sunomv-tabs button { padding: 8px 12px; border-radius: 11px; font-size: 14px; font-weight: 800; color: #64748b; }
+    .sunomv-tabs button.is-on { background: #fff; color: #0f172a; box-shadow: 0 1px 2px rgba(15, 23, 42, .06); }
+    .sunomv-drop { display: flex; min-height: 148px; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border: 1px dashed #cbd5e1; border-radius: 16px; background: #fff; padding: 20px; text-align: center; cursor: pointer; }
+    .sunomv-drop b { font-size: 15px; color: #0f172a; }
+    .sunomv-drop span { font-size: 12px; line-height: 1.45; color: #64748b; }
+    .promo-cast.is-on { outline: 2px solid #F97316; outline-offset: 2px; }
+    .promo-cast-block { margin-top: 8px; padding-top: 16px; border-top: 1px solid #e2e8f0; }
+    .promo-contact {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 16px 18px; border-radius: 18px; background: #0f172a; color: #fff;
+    }
+    .promo-contact span { font-size: 14px; font-weight: 700; }
+    .promo-contact strong { font-size: 16px; color: #fdba74; }
+    .promo-reel { display: grid; grid-template-columns: repeat(2, minmax(0, 180px)); gap: 14px; }
+    @media (min-width: 900px) {
+      .promo-reel { grid-template-columns: repeat(4, minmax(0, 200px)); }
+    }
+    .promo-stage { position: relative; overflow: hidden; border-radius: 14px; background: #0f172a; }
+    .promo-stage video { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; background: #000; }
+    .promo-samples { display: grid; grid-template-columns: repeat(3, minmax(0, 148px)); gap: 12px; }
+    .promo-stage.is-port video { aspect-ratio: 9/16; }
+    .promo-play {
+      position: absolute; left: 50%; top: 50%; z-index: 2; transform: translate(-50%, -50%);
+      width: 46px; height: 46px; border: 0; border-radius: 999px; cursor: pointer;
+      background: rgba(255, 255, 255, 0.94); box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+    }
+    .promo-play::before {
+      content: ""; display: block; margin-left: 16px;
+      border-style: solid; border-width: 7px 0 7px 12px;
+      border-color: transparent transparent transparent #0f172a;
+    }
+    .promo-play.is-off { display: none; }
+    .promo-range { width: 100%; accent-color: #f97316; }
+    .promo-library { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 168px)); gap: 14px; }
+    .promo-clip video { display: block; width: 100%; aspect-ratio: 9/16; border-radius: 14px; background: #0f172a; object-fit: cover; }
+    .promo-clip-hold { display: flex; align-items: flex-end; width: 100%; aspect-ratio: 9/16; border-radius: 14px; background: #0f172a; padding: 12px; color: #fff; font-size: 14px; font-weight: 700; }
+    .promo-clip.is-land video, .promo-clip.is-land .promo-clip-hold { aspect-ratio: 16/9; }
+    .promo-clip.is-square video, .promo-clip.is-square .promo-clip-hold { aspect-ratio: 1/1; }
+    .promo-clip-actions { display: flex; gap: 10px; margin-top: 6px; }
+    .promo-clip-actions a, .promo-clip-actions button { font-size: 12px; font-weight: 800; color: #ea580c; }
     .plan-card.current { border-color: #EA580C; box-shadow: 0 0 0 1px #EA580C; }
     #open-account.is-on,
     #open-account.is-on:hover { background: #FFF7ED; border-color: #FDBA74; }
@@ -138,9 +265,22 @@
     @keyframes publish-upload-wait { 50% { opacity: 0.45; } }
     .pay-card { text-align: left; border: 1px solid #E2E8F0; background: #fff; border-radius: 16px; padding: 14px 16px; }
     .pay-card.is-on { border-color: #F59E0B; background: #FFFBEB; box-shadow: 0 0 0 1px #F59E0B; }
-    .plat-chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; border: 1px solid #FDE68A; background: #FFFBEB; color: #92400E; font-size: 13px; font-weight: 700; padding: 6px 12px; }
-    .plat-chip.is-fixed { border-color: #A7F3D0; background: #ECFDF5; color: #047857; }
-    .clip-range { width: 100%; height: 28px; accent-color: #f97316; }
+    .plat-card { border: 1px solid #E2E8F0; background: #fff; border-radius: 12px; padding: 10px 12px; }
+    .plat-card.is-fixed { background: #F8FAFC; }
+    .plat-card-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 700; color: #0F172A; }
+    .plat-card:has(.plat-card-row input:disabled) { opacity: 0.45; }
+    .clip-span { position: relative; height: 28px; margin: 0 8px; touch-action: none; }
+    .clip-span-line, .clip-span-fill { position: absolute; top: 12px; height: 4px; border-radius: 999px; }
+    .clip-span-line { left: 0; right: 0; background: #E2E8F0; }
+    .clip-span-fill { background: #F97316; }
+    .clip-span-thumb {
+      position: absolute; top: 14px; width: 16px; height: 16px; margin: 0; padding: 0;
+      border-radius: 999px; border: 2px solid #fff; background: #EA580C;
+      transform: translate(-50%, -50%); box-shadow: 0 1px 2px rgba(15, 23, 42, .25);
+      cursor: grab; touch-action: none; z-index: 1;
+    }
+    .clip-span-thumb:active { cursor: grabbing; z-index: 2; }
+    .clip-span-thumb:disabled { opacity: .4; cursor: default; }
     #module-hot.view-grid .song-stack { display: grid; grid-template-columns: 1fr; gap: 12px; }
     @media (min-width: 1024px) {
       #module-hot.view-grid .song-stack { grid-template-columns: 1fr 1fr; }
@@ -187,14 +327,18 @@
       #module-lyric[data-lyric-tab="ai"] #lyric-params { display: none; }
     }
     @media (max-width: 767px) {
+      body { overflow-x: hidden; }
       input, textarea, select { font-size: 16px; }
       #hot-platform-tabs {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        display: flex;
         width: 100%;
-        overflow: visible;
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
       }
-      #hot-platform-tabs button { text-align: center; }
+      #hot-platform-tabs button { flex: none; }
+      .m-nav-btn { min-width: 0; text-align: center; }
+      .m-nav-btn span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       html { scroll-padding-top: 4.25rem; }
       .mobile-bar { padding-top: max(0.5rem, env(safe-area-inset-top)); }
       #main-pad { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
@@ -205,6 +349,222 @@
     }
     #global-player-bar { padding-bottom: max(0.625rem, env(safe-area-inset-bottom)); }
     body.player-open #main-pad { padding-bottom: calc(8rem + env(safe-area-inset-bottom)); }
+    body.maestro-on { height: 100dvh; overflow: hidden; }
+    body.maestro-on main { min-height: 0; overflow: hidden; }
+    body.maestro-on #main-pad {
+      max-width: none; width: 100%; margin: 0; padding: 0 !important;
+      flex: 1; min-height: 0; display: flex; flex-direction: column;
+    }
+    @media (min-width: 768px) {
+      body.maestro-on main { height: 100dvh; }
+    }
+    #module-all.hidden { display: none; }
+    #module-all:not(.hidden) {
+      flex: 1; min-height: 0; display: flex; background: #fff; position: relative;
+    }
+    .maestro-history {
+      width: 260px; flex: none; display: flex; flex-direction: column; gap: 8px;
+      background: #f0f4f9; padding: 12px 10px; min-height: 0;
+      border-left: 1px solid #e2e8f0;
+    }
+    .maestro-new {
+      display: flex; align-items: center; gap: 8px; width: 100%;
+      border: 0; border-radius: 999px; background: #dde3ea; color: #0f172a;
+      font-weight: 700; font-size: 14px; padding: 10px 14px; text-align: left;
+    }
+    .maestro-new:hover { background: #d3dae3; }
+    .maestro-history-list { flex: 1; overflow: auto; min-height: 0; }
+    .maestro-group { font-size: 12px; font-weight: 700; color: #64748b; padding: 14px 12px 4px; }
+    .maestro-chat-row { display: flex; align-items: center; border-radius: 999px; margin-top: 2px; }
+    .maestro-chat-row:hover, .maestro-chat-row.is-on { background: #fff; }
+    .maestro-chat {
+      flex: 1; min-width: 0; border: 0; background: transparent; text-align: left;
+      padding: 8px 4px 8px 12px; font-size: 14px; color: #1e293b;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .maestro-chat-row.is-on .maestro-chat { font-weight: 700; }
+    .maestro-delete {
+      flex: none; width: 28px; height: 28px; margin-right: 4px; border: 0; border-radius: 999px;
+      background: transparent; color: #94a3b8; font-size: 16px; line-height: 1;
+    }
+    .maestro-chat-row:hover .maestro-delete, .maestro-delete:focus { color: #475569; }
+    .maestro-backdrop { display: none; }
+    .maestro-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; }
+    .maestro-top {
+      height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px;
+    }
+    .maestro-top-title { font-size: 15px; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .engine-model-select {
+      max-width: min(280px, 52vw); flex: none; margin-left: auto;
+      font-size: 12px; font-weight: 600; color: #334155;
+      border: 1px solid #e2e8f0; border-radius: 999px;
+      padding: 6px 10px; background: #fff; line-height: 1.2;
+    }
+    .engine-model-select:focus { outline: none; border-color: #F97316; }
+    .maestro-icon-btn {
+      border: 0; background: #f0f4f9; color: #0f172a; border-radius: 999px;
+      padding: 6px 12px; font-size: 13px; font-weight: 700; margin-left: 0;
+    }
+    .maestro-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .maestro-main.is-empty .maestro-stage { justify-content: center; }
+    .maestro-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+    .maestro-main.is-empty .maestro-scroll { flex: 0 0 auto; overflow: visible; }
+    .maestro-empty { width: min(100%, 760px); margin: 0 auto; padding: 12px 20px 8px; text-align: center; }
+    .maestro-mark {
+      width: 44px; height: 44px; margin: 0 auto 12px; border-radius: 16px;
+      display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(135deg, #8b5cf6, #6366f1); color: #fff; font-size: 22px;
+    }
+    .maestro-empty h2 { font-size: 28px; font-weight: 700; letter-spacing: -0.03em; color: #0f172a; }
+    .maestro-empty p { margin-top: 6px; color: #64748b; font-size: 14px; }
+    .maestro-thread { width: min(100%, 760px); margin: 0 auto; padding: 8px 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+    .maestro-row.user { display: flex; justify-content: flex-end; }
+    .maestro-user,
+    .maestro-assistant,
+    .maestro-box textarea {
+      font-family: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+      font-size: 17px; font-weight: 400; letter-spacing: 0; color: #1f1f1f;
+    }
+    .maestro-user {
+      max-width: min(85%, 560px); background: #f0f4f9;
+      border-radius: 20px; padding: 12px 16px; white-space: pre-wrap; line-height: 1.6;
+    }
+    .maestro-assistant { white-space: pre-wrap; line-height: 1.75; }
+    .maestro-box textarea::placeholder { color: #80868b; font-weight: 400; }
+    .maestro-pending { color: #64748b; }
+    .maestro-think { margin: 0 0 8px; }
+    .maestro-think summary { cursor: pointer; font-size: 13px; font-weight: 600; color: #64748b; list-style: none; }
+    .maestro-think summary::-webkit-details-marker { display: none; }
+    .maestro-think pre {
+      margin: 6px 0 0; white-space: pre-wrap; font-family: inherit;
+      font-size: 14px; line-height: 1.65; color: #64748b; max-height: 240px; overflow: auto;
+    }
+    .maestro-songs { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+    .maestro-song-label { font-size: 12px; font-weight: 700; color: #64748b; }
+    .maestro-song {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      border: 1px solid #e2e8f0; border-radius: 16px; padding: 10px 12px; background: #fff;
+    }
+    .maestro-song b { display: block; font-size: 14px; }
+    .maestro-song span { display: block; margin-top: 2px; font-size: 12px; color: #64748b; }
+    .maestro-song-actions { display: flex; gap: 6px; flex: none; }
+    .maestro-song button, .maestro-actions button {
+      flex: none; border: 0; border-radius: 999px; background: #0f172a; color: #fff;
+      font-size: 12px; font-weight: 700; padding: 7px 12px;
+    }
+    .maestro-song button.ghost, .maestro-actions button.ghost { background: #f0f4f9; color: #0f172a; }
+    .maestro-song button.ghost.is-on { background: #0f172a; color: #fff; }
+    .maestro-sheet { margin-top: 12px; border: 1px solid #e2e8f0; border-radius: 18px; overflow: hidden; background: #f8fafc; }
+    .maestro-sheet h3 { padding: 12px 14px 0; font-size: 16px; font-weight: 800; }
+    .maestro-label { padding: 10px 14px 0; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: #64748b; }
+    .maestro-sheet pre {
+      white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 15px; line-height: 1.65; padding: 6px 14px 10px; color: #1f1f1f;
+    }
+    .maestro-notes { padding: 0 14px 12px; font-size: 16px; line-height: 1.7; color: #444746; }
+    .maestro-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 14px; }
+    .maestro-form { width: min(100%, 800px); margin: 0 auto; padding: 4px 16px 16px; }
+    .maestro-main.is-empty .maestro-form { flex: 0 0 auto; }
+    .maestro-box {
+      display: flex; flex-direction: column; align-items: stretch; gap: 0; background: #fff;
+      border: 1px solid #e2e8f0; border-radius: 28px; padding: 8px 8px 8px 18px;
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
+    }
+    .maestro-rowline { display: flex; align-items: flex-end; gap: 8px; }
+    .maestro-plan { margin: 8px 4px 0; font-size: 12px; line-height: 1.6; color: #475569; }
+    .maestro-box button.is-go { width: auto; padding: 0 12px; font-size: 13px; font-weight: 700; }
+    .maestro-actions button.is-next { background: #0f172a; color: #fff; }
+    .maestro-tools { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+    .maestro-hum, #maestro-demo, #maestro-hum-clear, #maestro-song-clear {
+      border: 1px solid #e2e8f0; background: #fff; color: #0f172a; border-radius: 999px;
+      padding: 7px 12px; font-size: 12px; font-weight: 700;
+    }
+    .maestro-hum.is-on { border-color: #0f172a; }
+    .maestro-hum.is-live { border-color: #e11d48; color: #be123c; background: #fff1f2; }
+    .maestro-hum-preview { width: 168px; height: 32px; }
+    #maestro-demo { background: #0f172a; color: #fff; border-color: #0f172a; }
+    #maestro-demo:disabled { background: #e2e8f0; color: #94a3b8; border-color: #e2e8f0; }
+    .maestro-demo-card { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .maestro-demo-item { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+    .maestro-demo-actions { display: flex; gap: 14px; align-items: center; }
+    .maestro-demo-actions button, .maestro-demo-open { font-size: 12px; font-weight: 700; color: #0f172a; text-decoration: underline; background: transparent; border: 0; padding: 0; cursor: pointer; }
+    .maestro-demo-card audio, .maestro-demo-frame { width: min(100%, 420px); }
+    .maestro-demo-frame { height: 168px; border: 0; border-radius: 12px; background: #0f172a; }
+    .maestro-box:focus-within { border-color: #cbd5e1; box-shadow: 0 10px 32px rgba(15, 23, 42, 0.08); }
+    .maestro-box textarea {
+      flex: 1; min-width: 0; width: auto; border: 0; border-radius: 0; resize: none;
+      background: transparent; box-shadow: none; max-height: 180px;
+      padding: 10px 0; line-height: 1.5; outline: none;
+    }
+    .maestro-box button {
+      width: 36px; height: 36px; flex: none; border: 0; border-radius: 999px;
+      background: #0f172a; color: #fff; font-size: 18px; line-height: 1;
+    }
+    .maestro-box button:disabled { background: #e2e8f0; color: #94a3b8; }
+    .maestro-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .maestro-choices button {
+      border: 1px solid #e2e8f0; background: #fff; color: #0f172a; border-radius: 999px;
+      padding: 8px 14px; font-size: 13px; font-weight: 700;
+    }
+    .maestro-choices button:hover { background: #f8fafc; border-color: #cbd5e1; }
+    .maestro-prompts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+    .maestro-prompts button {
+      border: 1px solid #e2e8f0; background: #fff; color: #334155; border-radius: 999px;
+      max-width: 100%; padding: 8px 12px; font-size: 13px; line-height: 1.4; text-align: left;
+    }
+    .maestro-prompts button:hover { background: #f8fafc; }
+    .maestro-hint { margin-top: 8px; text-align: center; font-size: 12px; color: #94a3b8; }
+    @media (max-width: 767px) {
+      .maestro-history {
+        position: absolute; top: 0; bottom: 0; right: 0; z-index: 30; width: min(84vw, 320px);
+        transform: translateX(105%); transition: transform 0.2s ease;
+        box-shadow: none; border-left: 0; padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+      }
+      .maestro-history.is-open { transform: none; box-shadow: -8px 0 24px rgba(15, 23, 42, 0.12); }
+      #maestro-history.is-open ~ .maestro-backdrop {
+        display: block; position: absolute; inset: 0; z-index: 25; border: 0; padding: 0;
+        background: rgba(15, 23, 42, 0.28);
+      }
+      body.maestro-on #main-pad > footer { display: none; }
+      #module-all:not(.hidden) {
+        overflow: hidden;
+        padding-bottom: calc(3.65rem + env(safe-area-inset-bottom));
+      }
+      .maestro-stage { overflow-x: hidden; overflow-y: auto; justify-content: flex-start; }
+      .maestro-main.is-empty .maestro-stage { justify-content: flex-start; }
+      .maestro-scroll,
+      .maestro-main.is-empty .maestro-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .maestro-main:not(.is-empty) .maestro-scroll { justify-content: flex-start; }
+      .maestro-form { display: contents; }
+      .maestro-extra {
+        order: 2;
+        flex: none;
+        width: auto;
+        margin: 0 12px;
+      }
+      .maestro-prompts {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        margin-top: 0;
+        padding-bottom: 2px;
+        -webkit-overflow-scrolling: touch;
+      }
+      .maestro-prompts button { flex: none; white-space: nowrap; }
+      .maestro-box { order: 3; margin: 0 12px; }
+      .maestro-plan { order: 4; margin: 6px 16px 0; }
+      .maestro-tools { order: 5; justify-content: flex-start; margin: 8px 12px 12px; }
+      .maestro-empty h2 { font-size: 22px; }
+      .maestro-thread, .maestro-empty { padding-left: 14px; padding-right: 14px; }
+      .maestro-hint { text-align: left; }
+    }
     ::-webkit-scrollbar { width: 5px; height: 5px; }
     ::-webkit-scrollbar-track { background: #FAFAFA; }
     ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 4px; }
@@ -218,7 +578,7 @@
       <span class="font-extrabold text-base text-slate-900 tracking-tight">SunoMaster</span>
     </div>
     <div class="flex items-center gap-2">
-      <button type="button" id="mobile-account" class="px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-bold text-orange-700">💎 <span id="mobile-credits">50</span></button>
+      <button type="button" id="mobile-account" class="px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-bold text-orange-700">💎 <span id="mobile-credits">登录</span></button>
       <a href="https://suno.com/create" target="_blank" rel="noreferrer" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-bold">Suno ↗</a>
     </div>
   </div>
@@ -233,6 +593,10 @@
         </div>
       </div>
       <nav class="p-3 space-y-1 mt-1">
+        <button type="button" data-workspace="all" id="nav-btn-all" class="nav-btn w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:bg-slate-50 hover:text-slate-900">
+          <svg class="w-5 h-5 text-violet-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3l1.7 4.8L18.5 9.5 13.7 11.2 12 16l-1.7-4.8L5.5 9.5l4.8-1.7L12 3z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 14l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z"></path></svg>
+          <span>全能大师</span>
+        </button>
         <button type="button" data-workspace="hot" id="nav-btn-hot" class="nav-btn w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all bg-slate-900 text-white shadow-sm">
           <svg class="w-5 h-5 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z"></path></svg>
           <span>选歌大师</span>
@@ -244,6 +608,10 @@
         <button type="button" data-workspace="lyric" id="nav-btn-lyric" class="nav-btn w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:bg-slate-50 hover:text-slate-900">
           <svg class="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path></svg>
           <span>作词大师</span>
+        </button>
+        <button type="button" data-workspace="promo" id="nav-btn-promo" style="display:none" class="nav-btn w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:bg-slate-50 hover:text-slate-900">
+          <svg class="w-5 h-5 text-sky-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M4 6h8a2 2 0 012 2v8a2 2 0 01-2 2H4a2 2 0 01-2-2V8a2 2 0 012-2z"></path></svg>
+          <span>MV大师</span>
         </button>
         <button type="button" data-workspace="publish" id="nav-btn-publish" class="nav-btn w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all text-slate-600 hover:bg-slate-50 hover:text-slate-900">
           <svg class="w-5 h-5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-2v13"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19a2 2 0 11-4 0 2 2 0 014 0zm12-2a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
@@ -273,6 +641,58 @@
   <main class="flex-1 flex flex-col min-w-0">
     <div class="top-rainbow-hairline"></div>
     <div id="main-pad" class="p-3 sm:p-4 md:p-8 max-w-[1500px] w-full mx-auto flex-1">
+
+      <div id="module-all" class="hidden">
+        <section class="maestro-main is-empty">
+          <header class="maestro-top">
+            <div id="maestro-top-title" class="maestro-top-title">全能大师</div>
+            <select id="maestro-model" class="engine-model-select" aria-label="选择模型"></select>
+            <button type="button" id="maestro-history-toggle" class="maestro-icon-btn md:hidden">历史</button>
+          </header>
+          <div class="maestro-stage">
+            <div id="maestro-scroll" class="maestro-scroll">
+              <div id="maestro-empty" class="maestro-empty">
+                <div class="maestro-mark">✦</div>
+                <h2>全能大师</h2>
+                <p>麦克风哼一段，是你自己的旋律。上传一首成品歌，就按那首歌的听感写提示词和新词，再做成 cover。问榜、先商量曲词，用发送。</p>
+              </div>
+              <div id="maestro-thread" class="maestro-thread"></div>
+            </div>
+            <form id="maestro-form" class="maestro-form">
+              <div class="maestro-box">
+                <div class="maestro-rowline">
+                  <textarea id="maestro-input" rows="1" placeholder="比如：随便配一段歌词，用林夕的风格，用《海阔天空》的曲风"></textarea>
+                  <button type="submit" id="maestro-send" disabled aria-label="发送">↑</button>
+                </div>
+              </div>
+              <p id="maestro-plan" class="maestro-plan">麦克风哼一段，或上传一首成品歌。问榜用发送。出歌用生成 demo。</p>
+              <div class="maestro-tools">
+                <button type="button" id="maestro-mic" class="maestro-hum">麦克风哼唱</button>
+                <button type="button" id="maestro-hum-role" class="maestro-hum is-on" aria-pressed="true">人声旋律</button>
+                <audio id="maestro-hum-preview" class="maestro-hum-preview hidden" controls preload="none"></audio>
+                <button type="button" id="maestro-hum-clear" class="hidden">去掉哼唱</button>
+                <label id="maestro-song-label" class="maestro-hum">
+                  <input id="maestro-song" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg" hidden>
+                  <span>上传成品歌</span>
+                </label>
+                <audio id="maestro-song-preview" class="maestro-hum-preview hidden" controls preload="none"></audio>
+                <button type="button" id="maestro-song-clear" class="hidden">去掉歌曲</button>
+                <button type="button" id="maestro-demo" disabled>生成 demo</button>
+              </div>
+              <div class="maestro-extra">
+                <div id="maestro-prompts" class="maestro-prompts"></div>
+                <p id="maestro-prompt-note" class="maestro-hint hidden">这些是别人用过的问法，已去掉联系方式和敏感词。</p>
+                <p class="maestro-hint">问榜不扣积分。对话每句 1 积分，做成一首 10 积分。上传成品歌会先按整首写提示词和歌词，按 10 积分，原曲不传给 Suno。麦克风哼唱是你哼的旋律。用已有曲词生成 demo 不另扣。成曲用你绑定的 Suno 额度。</p>
+              </div>
+            </form>
+          </div>
+        </section>
+        <aside id="maestro-history" class="maestro-history">
+          <button type="button" id="maestro-new" class="maestro-new">＋ 新对话</button>
+          <div id="maestro-history-list" class="maestro-history-list"></div>
+        </aside>
+        <button type="button" id="maestro-backdrop" class="maestro-backdrop" aria-label="关闭对话历史"></button>
+      </div>
 
       <div id="module-hot" class="space-y-6">
         <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-slate-200/80">
@@ -305,12 +725,24 @@
       </div>
 
       <div id="module-composer" class="hidden space-y-6">
+        <div id="composer-login-guide" class="hidden rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 sm:px-5 sm:py-3.5">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="min-w-0">
+              <p class="text-sm font-bold text-slate-900">登录后才能生成配方</p>
+              <p class="mt-0.5 text-xs text-slate-600 leading-relaxed">未登录不能扣积分，会员和积分包也不会生效。注册就有 50 积分，登录后跟着账号走。</p>
+            </div>
+            <button type="button" data-login-guide class="btn-orange shrink-0 px-4 py-2 text-sm">去登录</button>
+          </div>
+        </div>
         <div>
           <div class="flex items-center justify-between gap-3">
             <h2 class="text-xl sm:text-2xl font-bold text-slate-900">作曲大师</h2>
-            <button type="button" id="show-sample" class="px-3 py-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900 shrink-0">看格式示例</button>
+            <div class="flex items-center gap-2 shrink-0">
+              <select id="composer-model" class="engine-model-select !ml-0" aria-label="选择模型"></select>
+              <button type="button" id="show-sample" class="px-3 py-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900 shrink-0">看格式示例</button>
+            </div>
           </div>
-          <p class="text-sm text-slate-500 mt-1">标签、参考歌和录音都交给 Gemini 3.8 Flash，生成 Style / Exclude / 歌词。可改用阿里百炼。</p>
+          <p class="text-sm text-slate-500 mt-1">标签、参考歌和录音交给所选模型，生成 Style / Exclude / 歌词。听录音只能用 Gemini。</p>
         </div>
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div class="lg:col-span-5 studio-box p-4 sm:p-5 space-y-4">
@@ -406,7 +838,7 @@
                 <span class="text-sm font-bold text-slate-900 uppercase tracking-wide">Suno 歌曲工程包</span>
                 <p id="package-title" class="text-[11px] text-slate-400 mt-0.5">还没有生成</p>
               </div>
-              <span id="package-engine" class="text-[11px] text-slate-400 font-mono">Gemini 3.8 Flash</span>
+              <span id="package-engine" class="text-[11px] text-slate-400 font-mono">Gemini 4 Hydrogen</span>
             </div>
             <div id="compose-working" class="hidden p-4 rounded-xl bg-slate-50 border border-slate-100 text-sm text-slate-600">正在听编制、语种和动态，请稍候…</div>
             <div>
@@ -434,18 +866,24 @@
               <textarea id="simple-mode-content" rows="2" maxlength="200" class="w-full p-2.5 rounded-xl bg-slate-50 border border-slate-200 font-mono text-sm text-slate-700 leading-relaxed focus:outline-none focus:border-slate-400"></textarea>
             </div>
             <div>
+              <div id="composer-source-box" class="hidden mb-3 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-sm font-bold text-slate-700">原词</span>
+                  <span class="flex items-center gap-2">
+                    <span id="composer-source-note" class="text-[11px] text-slate-400"></span>
+                    <button type="button" class="btn-copy" data-copy="composer-source-view">复制原词</button>
+                  </span>
+                </div>
+                <textarea id="composer-source-view" rows="8" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 font-mono text-sm text-slate-700 leading-relaxed focus:outline-none focus:border-slate-400" placeholder="填入歌名和歌手后，这里显示搜到的原词。"></textarea>
+              </div>
               <div class="mb-1.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-sm font-bold text-slate-700">Lyrics</span>
-                  <div class="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100">
-                    <button type="button" data-lyric-view="source" class="lyric-view-btn px-2.5 py-1 rounded-md text-[11px] font-bold">原词</button>
-                    <button type="button" data-lyric-view="next" class="lyric-view-btn active px-2.5 py-1 rounded-md text-[11px] font-bold">新词</button>
-                  </div>
+                  <span class="text-sm font-bold text-slate-700">新词 · <span id="lyric-count" class="font-mono text-[10px] text-slate-400">0/5000</span></span>
                   <button type="button" id="rewrite-lyric" class="px-2.5 py-1 rounded-md text-[11px] font-bold text-slate-500 hover:text-slate-900">换一首</button>
                 </div>
                 <button type="button" class="btn-copy" data-copy="composer-lyrics-rich">复制歌词</button>
               </div>
-              <p id="lyric-view-hint" class="text-[11px] text-slate-400 mb-1.5">新词按曲风和原词重填。原词用来对照。</p>
+              <p id="lyric-view-hint" class="text-[11px] text-slate-400 mb-1.5">新词按完整一首来写，大约三到四分钟。原词在上面。</p>
               <textarea id="composer-lyrics-rich" rows="10" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 font-mono text-sm text-slate-800 leading-relaxed focus:outline-none focus:border-slate-400"></textarea>
               <button type="button" id="handoff-lyric" class="mt-2 text-sm font-semibold text-slate-600 hover:text-slate-900">前往作词大师精修词句 →</button>
             </div>
@@ -461,9 +899,21 @@
       </div>
 
       <div id="module-lyric" data-lyric-tab="editor" class="hidden space-y-6">
-        <div>
-          <h2 class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">作词大师 · 全功能参数中枢</h2>
-          <p class="text-sm text-slate-500 mt-1">默认保持原词作者风格。要点一位词人，才会按那个人的写法重构。</p>
+        <div id="lyric-login-guide" class="hidden rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 sm:px-5 sm:py-3.5">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="min-w-0">
+              <p class="text-sm font-bold text-slate-900">登录后才能 AI 改词与扩写</p>
+              <p class="mt-0.5 text-xs text-slate-600 leading-relaxed">词作者重构、扩写和 AI 改词每次 10 积分，只从登录账号扣除。未登录无法使用，会员计划也不会生效。</p>
+            </div>
+            <button type="button" data-login-guide class="btn-orange shrink-0 px-4 py-2 text-sm">去登录</button>
+          </div>
+        </div>
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">作词大师 · 全功能参数中枢</h2>
+            <p class="text-sm text-slate-500 mt-1">默认保持原词作者风格。要点一位词人，才会按那个人的写法重构。</p>
+          </div>
+          <select id="lyric-model" class="engine-model-select !ml-0 self-start sm:self-auto" aria-label="选择模型"></select>
         </div>
         <div id="lyric-mobile-tabs" class="lg:hidden flex bg-slate-200/80 p-1 rounded-xl text-xs font-bold">
           <button type="button" data-lyric-tab="editor" class="lyric-mtab flex-1 rounded-lg bg-white py-2 text-center text-slate-900 shadow-sm">歌词编辑</button>
@@ -587,6 +1037,292 @@
           </div>
         </div>
       </div>
+      <div id="module-promo" class="hidden space-y-6">
+        <div class="pb-4 border-b border-slate-200/80">
+          <h2 class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">MV大师</h2>
+          <p class="text-sm text-slate-500 mt-1">贴链接或上传，选风格，节选后先报价画静帧。看过静帧，再另报价开拍。</p>
+        </div>
+
+        <section id="promo-panel-sunomv" class="space-y-5">
+          <div class="studio-box space-y-5 p-4 sm:p-6">
+          <div id="sunomv-source" class="sunomv-tabs">
+            <button type="button" data-sunomv-source="link" class="is-on">贴链接</button>
+            <button type="button" data-sunomv-source="upload">上传</button>
+          </div>
+          <div id="sunomv-link-box" class="space-y-2">
+            <label class="block">
+              <span class="sr-only">歌曲链接</span>
+              <input id="sunomv-song" class="field" type="url" placeholder="粘贴 Suno / B站 / YouTube 链接…" autocomplete="off">
+            </label>
+            <p class="text-xs leading-relaxed text-slate-500">支持 Suno 歌曲，以及 B站 / YouTube 视频链接（不超过 15 分钟）</p>
+          </div>
+          <label id="sunomv-upload-box" class="sunomv-drop hidden">
+            <input id="sunomv-file" class="promo-file" type="file" accept="audio/mpeg,audio/wav,audio/mp4,video/mp4,video/quicktime,.mp3,.wav,.m4a,.mp4,.mov">
+            <b>把音频或视频拖到这里，或点这里选择</b>
+            <span>MP3、WAV、M4A、MP4、MOV，80MB 以内</span>
+            <span id="sunomv-file-name"></span>
+          </label>
+          <div id="sunomv-setup" class="hidden space-y-5">
+          <div>
+            <div class="promo-kicker">画幅</div>
+            <div id="sunomv-aspects" class="promo-aspect-row mt-2">
+              <button type="button" data-sunomv-aspect="9:16" class="promo-length is-on"><span class="promo-length-sec">竖屏</span><span class="promo-length-price">9:16 · 抖音</span></button>
+              <button type="button" data-sunomv-aspect="16:9" class="promo-length"><span class="promo-length-sec">横屏</span><span class="promo-length-price">16:9 · 视频号</span></button>
+              <button type="button" data-sunomv-aspect="1:1" class="promo-length"><span class="promo-length-sec">方形</span><span class="promo-length-price">1:1 · 封面</span></button>
+            </div>
+          </div>
+          <label class="block">
+            <span class="promo-kicker">画面风格</span>
+            <select id="sunomv-style" class="field mt-2">
+              <option value="" selected disabled>选择画面风格</option>
+              <option value="modern-cinematic">现代电影</option>
+              <option value="cyberpunk">赛博朋克</option>
+              <option value="realistic-photo">写实照片</option>
+              <option value="makoto-shinkai">新海诚</option>
+              <option value="ghibli">吉卜力</option>
+              <option value="pixar-3d">皮克斯 3D</option>
+              <option value="chinese-ink">水墨</option>
+              <option value="tranquil-east">东方留白</option>
+              <option value="oil-painting">印象派油画</option>
+              <option value="watercolor-splash">水彩</option>
+              <option value="cozy-healing">治愈</option>
+              <option value="claymation">黏土</option>
+              <option value="painterly-neon">霓虹绘画</option>
+              <option value="painterly-3d">油画 3D</option>
+              <option value="kinetic-poster">动感海报</option>
+              <option value="constructivist-poster">构成主义海报</option>
+              <option value="gouache-editorial">水粉</option>
+              <option value="quiet-surreal">安静超现实</option>
+              <option value="editorial-studio">时尚棚拍</option>
+            </select>
+          </label>
+          <label class="block">
+            <span class="promo-kicker">画面想法，可选</span>
+            <textarea id="sunomv-story" class="field mt-2 resize-none" rows="2" maxlength="500" placeholder="谁、在哪、发生什么。不填就按歌词来。"></textarea>
+          </label>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="sunomv-drop">
+              <input id="sunomv-cast-file" class="promo-file" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
+              <b>人物照片，可选</b>
+              <span id="sunomv-cast-label">读取歌词前放好，用来锁脸。</span>
+            </label>
+            <label class="sunomv-drop">
+              <input id="sunomv-place-file" class="promo-file" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
+              <b>场景照片，可选</b>
+              <span id="sunomv-place-label">这张图当作一个场景。</span>
+            </label>
+          </div>
+          </div>
+          <div id="sunomv-board" class="hidden space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <span class="promo-kicker">分镜</span>
+              <div class="flex flex-wrap gap-3">
+                <button type="button" id="sunomv-pick-open" class="text-sm font-bold text-orange-600">开头一段</button>
+                <button type="button" id="sunomv-pick-30" class="text-sm font-bold text-slate-500">前 30 秒</button>
+                <button type="button" id="sunomv-pick-all" class="text-sm font-bold text-slate-500">整首</button>
+                <button type="button" id="sunomv-rest-stills" class="text-sm font-bold text-slate-500">生成剩下的静帧</button>
+              </div>
+            </div>
+            <div id="sunomv-lines" class="sunomv-lines"></div>
+          </div>
+          <div id="sunomv-quote" class="hidden">
+            <p id="sunomv-quote-text" class="promo-quote"></p>
+          </div>
+          <button type="button" id="sunomv-start" class="btn-orange w-full px-5 py-3 text-base">给选中的句子报价</button>
+          <p id="sunomv-status" class="text-sm text-slate-500"></p>
+          <div id="sunomv-stills" class="sunomv-stills"></div>
+          <div id="sunomv-shoot" class="hidden space-y-3 border-t border-slate-100 pt-4">
+            <p class="text-sm text-slate-500">静帧在上面。拍视频另算一笔，确认之后才扣。</p>
+            <div class="flex flex-wrap gap-3">
+              <button type="button" id="sunomv-quote-shoot" class="px-5 py-2.5 text-sm font-bold text-slate-700 border border-slate-200 rounded-xl">按选中段落报价开拍</button>
+              <button type="button" id="sunomv-rest-shoot" class="px-5 py-2.5 text-sm font-bold text-slate-700 border border-slate-200 rounded-xl">拍剩下的</button>
+            </div>
+            <p id="sunomv-shoot-text" class="promo-quote"></p>
+            <button type="button" id="sunomv-confirm-shoot" class="btn-orange hidden px-5 py-2.5 text-sm">确认开拍</button>
+          </div>
+          <div id="sunomv-loop" class="hidden space-y-2">
+            <p class="text-sm text-slate-500">开头这段循环播放，用来看后面还没拍的词。导出的成片里，没拍的段落用静帧。</p>
+            <video id="sunomv-loop-video" class="max-w-xs" loop playsinline controls></video>
+            <p id="sunomv-loop-note" class="text-sm text-slate-600"></p>
+          </div>
+          <div id="sunomv-clips" class="sunomv-clips"></div>
+          <div id="sunomv-finish" class="hidden space-y-3 border-t border-slate-100 pt-4">
+            <div class="flex flex-wrap items-center gap-3">
+              <button type="button" id="sunomv-lipsync" class="px-5 py-2.5 text-sm font-bold text-slate-700 border border-slate-200 rounded-xl">给选中段落对口型</button>
+              <select id="sunomv-lipsync-tier" class="field max-w-[140px]">
+                <option value="economy">省一点</option>
+                <option value="precise">更准</option>
+              </select>
+              <button type="button" id="sunomv-export" class="px-5 py-2.5 text-sm font-bold text-slate-700 border border-slate-200 rounded-xl">导出带歌词的成片</button>
+            </div>
+            <p class="text-sm text-slate-500">对口型先报价。画面没齐时不能导出。会员导出不另扣，点下去就会开始，好了发到邮箱；要解锁才会先报价。</p>
+            <p id="sunomv-finish-text" class="promo-quote"></p>
+            <button type="button" id="sunomv-confirm-finish" class="btn-orange hidden px-5 py-2.5 text-sm">确认</button>
+          </div>
+          <div id="sunomv-join-row" class="hidden flex flex-wrap items-center gap-3">
+            <button type="button" id="sunomv-join" class="px-5 py-2.5 text-sm font-bold text-slate-700 border border-slate-200 rounded-xl">接成一条</button>
+            <a id="sunomv-download" class="hidden text-sm font-bold text-orange-600" href="" download>下载这条</a>
+          </div>
+          <video id="sunomv-cut" class="hidden" controls playsinline></video>
+          <a id="sunomv-project" class="hidden text-sm font-bold text-orange-600" target="_blank" rel="noreferrer">在 SunoMV 打开这个项目</a>
+          </div>
+        </section>
+
+        <section id="promo-panel-photo" class="studio-box hidden space-y-5 p-4 sm:p-6" hidden>
+          <div>
+            <h3 class="text-2xl font-black tracking-tight text-slate-900">图生 MV</h3>
+            <p class="mt-1 max-w-xl text-sm leading-relaxed text-slate-500">做成一条能发出去的对口型短片。默认唱副歌，按你要发的平台选比例，付钱后出片。</p>
+          </div>
+          <div class="promo-photo-layout">
+            <div>
+              <label class="promo-stage-upload">
+                <input id="promo-photo" class="promo-file" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">
+                <img id="promo-photo-preview" alt="" class="promo-portrait hidden">
+                <span class="promo-upload-copy">
+                  <span class="promo-kicker">你的照片</span>
+                  <span class="promo-upload-title">点这里上传</span>
+                  <span class="promo-upload-sub">半身、正脸、背景清楚。jpg、png 或 webp，12MB 以内。</span>
+                </span>
+              </label>
+              <div class="mt-3">
+                <div class="promo-kicker">或选数字人</div>
+                <p class="mt-1 text-xs leading-relaxed text-slate-500">半身、自带场景，可以直接发。你上传的照片就用照片里的背景。</p>
+                <div id="promo-cast" class="mt-2 grid grid-cols-4 gap-2"></div>
+              </div>
+            </div>
+            <div class="promo-side">
+              <label class="promo-song-upload">
+                <input id="promo-audio" class="promo-file" type="file" accept="audio/mpeg,audio/wav,audio/mp4,.mp3,.wav,.m4a">
+                <span class="promo-kicker">你的歌</span>
+                <span id="promo-audio-name" class="promo-upload-title">点这里上传歌曲</span>
+                <span class="promo-upload-sub">mp3、wav 或 m4a，30MB 以内。上传后会对着口型唱。</span>
+              </label>
+              <div class="promo-library">
+                <div class="promo-kicker">或从曲库选</div>
+                <select id="promo-song" class="field mt-2">
+                  <option value="">不从曲库选</option>
+                </select>
+              </div>
+              <div id="promo-clip" class="hidden space-y-2">
+                <div class="promo-kicker">唱这一段</div>
+                <audio id="promo-clip-audio" class="w-full" controls preload="metadata"></audio>
+                <input id="promo-clip-start" class="promo-range" type="range" min="0" max="0" step="0.1" value="0">
+                <div class="flex items-center justify-between gap-3">
+                  <p id="promo-clip-label" class="text-sm text-slate-600">默认唱副歌。听完觉得不对，再拖到别的句子。</p>
+                  <button type="button" id="promo-clip-hear" class="shrink-0 text-sm font-bold text-orange-600">试听这一段</button>
+                </div>
+              </div>
+              <div>
+                <div class="promo-kicker">发到哪</div>
+                <div id="promo-aspects" class="promo-aspect-row mt-2">
+                  <button type="button" data-aspect="9:16" class="promo-length is-on"><span class="promo-length-sec">竖屏</span><span class="promo-length-price">9:16 · 抖音</span></button>
+                  <button type="button" data-aspect="16:9" class="promo-length"><span class="promo-length-sec">横屏</span><span class="promo-length-price">16:9 · 视频号</span></button>
+                  <button type="button" data-aspect="1:1" class="promo-length"><span class="promo-length-sec">方形</span><span class="promo-length-price">1:1 · 封面</span></button>
+                </div>
+              </div>
+              <div>
+                <div class="promo-kicker">买多长</div>
+                <div id="promo-lengths" class="promo-length-row mt-2"></div>
+              </div>
+              <p id="promo-quote" class="promo-quote"></p>
+              <button type="button" id="promo-make" class="btn-orange w-full px-5 py-3 text-base">生成</button>
+              <p id="promo-status" class="text-sm text-slate-500"></p>
+              <div id="promo-output" class="hidden"></div>
+            </div>
+          </div>
+          <div class="promo-cast-block">
+            <div class="promo-kicker">我的片子</div>
+            <p class="mt-1 text-sm text-slate-500">生成之后留在这个账户里。刷新还在，可以下载，也可以删除。</p>
+            <div id="promo-library" class="promo-library mt-3"></div>
+          </div>
+          <div class="promo-cast-block">
+            <div class="promo-kicker">样例</div>
+            <div class="promo-samples mt-3">
+              <article>
+                <div class="promo-stage is-port">
+                  <video playsinline preload="none" poster="promo/examples/headphones.jpg" src="promo/examples/headphones.mp4"></video>
+                  <button type="button" class="promo-play" aria-label="播放耳机"></button>
+                </div>
+                <div class="mt-1.5 text-sm font-bold text-slate-900">耳机</div>
+                <div class="text-xs text-slate-500">25 秒</div>
+              </article>
+              <article>
+                <div class="promo-stage is-port">
+                  <video playsinline preload="none" poster="promo/examples/neon.jpg" src="promo/examples/neon.mp4"></video>
+                  <button type="button" class="promo-play" aria-label="播放霓虹"></button>
+                </div>
+                <div class="mt-1.5 text-sm font-bold text-slate-900">霓虹</div>
+                <div class="text-xs text-slate-500">17 秒</div>
+              </article>
+              <article>
+                <div class="promo-stage is-port">
+                  <video playsinline preload="none" poster="promo/examples/cat.jpg" src="promo/examples/cat.mp4"></video>
+                  <button type="button" class="promo-play" aria-label="播放猫咪"></button>
+                </div>
+                <div class="mt-1.5 text-sm font-bold text-slate-900">猫咪</div>
+                <div class="text-xs text-slate-500">1 分 16 秒</div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section id="promo-panel-studio" class="studio-box hidden space-y-4 p-4 sm:p-6" hidden>
+          <div>
+            <h3 class="text-2xl font-black tracking-tight text-slate-900">人工精修</h3>
+            <p class="mt-1 text-sm text-slate-500">多镜头、带歌词的成片。看中哪一条，按标价写信，人工剪辑和修改。</p>
+          </div>
+          <a class="promo-contact" href="mailto:admin@sunomaster.xyz?subject=%E4%BA%BA%E5%B7%A5%E7%B2%BE%E4%BF%AE%20MV">
+            <span>想做一条，先写信</span>
+            <strong>admin@sunomaster.xyz</strong>
+          </a>
+          <div class="promo-reel">
+            <article>
+              <div class="promo-stage">
+                <video playsinline preload="none" poster="promo/examples/studio-market.jpg" src="promo/examples/studio-market.mp4"></video>
+                <button type="button" class="promo-play" aria-label="播放夜市与舞台"></button>
+              </div>
+              <div class="mt-1.5 flex items-baseline justify-between gap-2">
+                <div class="text-sm font-bold text-slate-900">夜市与舞台</div>
+                <div class="text-sm font-black text-slate-900">$122</div>
+              </div>
+              <div class="text-xs text-slate-500">1 分 44 秒</div>
+            </article>
+            <article>
+              <div class="promo-stage">
+                <video playsinline preload="none" poster="promo/examples/anime-field.jpg" src="promo/examples/anime-field.mp4"></video>
+                <button type="button" class="promo-play" aria-label="播放田野与列车"></button>
+              </div>
+              <div class="mt-1.5 flex items-baseline justify-between gap-2">
+                <div class="text-sm font-bold text-slate-900">田野与列车</div>
+                <div class="text-sm font-black text-slate-900">$28–42</div>
+              </div>
+              <div class="text-xs text-slate-500">1 分 01 秒</div>
+            </article>
+            <article>
+              <div class="promo-stage">
+                <video playsinline preload="none" poster="promo/examples/red-hood.jpg" src="promo/examples/red-hood.mp4"></video>
+                <button type="button" class="promo-play" aria-label="播放红帽巡演"></button>
+              </div>
+              <div class="mt-1.5 flex items-baseline justify-between gap-2">
+                <div class="text-sm font-bold text-slate-900">红帽巡演</div>
+                <div class="text-sm font-black text-slate-900">$28–42</div>
+              </div>
+              <div class="text-xs text-slate-500">1 分 08 秒</div>
+            </article>
+            <article>
+              <div class="promo-stage">
+                <video playsinline preload="none" poster="promo/examples/stage-chorus.jpg" src="promo/examples/stage-chorus.mp4"></video>
+                <button type="button" class="promo-play" aria-label="播放万人舞台"></button>
+              </div>
+              <div class="mt-1.5 flex items-baseline justify-between gap-2">
+                <div class="text-sm font-bold text-slate-900">万人舞台</div>
+                <div class="text-sm font-black text-slate-900">$28–42</div>
+              </div>
+              <div class="text-xs text-slate-500">2 分 05 秒</div>
+            </article>
+          </div>
+        </section>
+      </div>
       <div id="module-publish" class="hidden space-y-6">
         <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-4 border-b border-slate-200/80">
           <div>
@@ -663,9 +1399,9 @@
                         <button type="button" id="publish-find-singer" class="shrink-0 px-3 rounded-xl border border-slate-200 text-sm font-bold">查找</button>
                         <button type="button" id="publish-new-toggle" class="shrink-0 text-sm font-bold text-amber-600">新建歌手</button>
                       </div>
+                      <div id="publish-singers" class="mt-2 hidden space-y-2"></div>
                     </div>
                   </div>
-                  <div id="publish-singers" class="hidden space-y-2"></div>
                   <div id="publish-new-singer" class="hidden rounded-xl border border-slate-200 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <p id="publish-new-singer-name" class="sm:col-span-2 text-sm font-bold text-slate-800"></p>
                     <label class="text-xs font-bold text-slate-500">类型<select id="publish-singer-type" class="field mt-1"></select></label>
@@ -689,7 +1425,7 @@
                       </label>
                       <div class="mt-2 flex flex-wrap items-center gap-3">
                         <button type="button" id="publish-cover-generate" class="px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold disabled:opacity-50">智能生成封面</button>
-                        <img id="publish-cover-preview" alt="专辑封面预览" class="hidden h-16 w-16 rounded-lg border border-slate-200 object-cover">
+                        <img id="publish-cover-preview" alt="专辑封面预览" referrerpolicy="no-referrer" class="hidden h-16 w-16 rounded-lg border border-slate-200 object-cover">
                       </div>
                     </div>
                   </div>
@@ -698,66 +1434,241 @@
 
               <div data-publish-panel="2" class="hidden space-y-4">
                 <div class="rounded-2xl border border-slate-200 p-4 space-y-4">
-                  <div>
-                    <div class="text-sm font-bold text-slate-900">授权已填好</div>
-                  </div>
-                  <button type="button" id="publish-auth-edit" class="text-sm font-bold text-amber-600">展开</button>
-                  <div id="publish-clip-box" class="space-y-2 border-t border-slate-100 pt-4">
-                    <div class="text-sm font-bold text-slate-700">推广片段</div>
-                    <p class="text-xs leading-5 text-slate-500">抖音和快手要一段 30 秒的推广音频。拖动起点，选择从歌曲的哪一秒开始切。默认落在副歌。</p>
-                    <div id="publish-clip-list" class="space-y-2"></div>
-                  </div>
-                  <div class="space-y-4 border-t border-slate-100 pt-4">
-                    <div class="text-sm font-bold text-slate-900">歌曲授权</div>
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <label class="text-sm font-bold text-slate-700">授权地区<select id="publish-auth-area" class="field mt-1"><option value="0" selected>中国大陆</option></select></label>
-                      <label class="text-sm font-bold text-slate-700">授权截止<input id="publish-right-end" class="field mt-1 bg-slate-50" value="2027-12-31" readonly></label>
-                      <label class="text-sm font-bold text-slate-700">原始版权公司<input id="publish-copyright-name" class="field mt-1" value="泓声无限"></label>
-                      <label class="text-sm font-bold text-slate-700">是否允许翻唱<select id="publish-cover" class="field mt-1"><option value="2" selected>不可翻唱</option><option value="1">可翻唱</option></select></label>
+                  <div class="text-sm font-bold text-slate-900">发行平台</div>
+                  <p id="publish-singer-home-note" class="text-xs leading-5 text-slate-500">酷狗和 QQ 固定发行。网易云、汽水、抖音填过的主页会记住，下次选这位歌手自动带上；没填过就留空。已有主页填链接，没有就选新建艺人。汽水和番茄必须一起发，授权时间相同。快手没有单独的艺人主页。</p>
+                      <div id="publish-video-desk" class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
+                        <div class="plat-card is-fixed">
+                          <div class="plat-card-row"><span>酷狗音乐</span><span class="text-xs font-bold text-emerald-600">固定</span></div>
+                        </div>
+                        <div class="plat-card is-fixed">
+                          <div class="plat-card-row"><span>QQ 音乐</span><span class="text-xs font-bold text-emerald-600">固定</span></div>
+                        </div>
+                        <section class="plat-card" data-plat-card="wyy">
+                          <div class="plat-card-row">
+                            <label for="publish-wyy" class="cursor-pointer">网易云</label>
+                            <span class="ml-auto flex items-center gap-3">
+                              <input id="publish-wyy" type="checkbox" checked class="h-4 w-4 accent-slate-900">
+                            </span>
+                          </div>
+                          <div id="publish-wyy-body" class="mt-3 space-y-3 border-t border-slate-100 pt-3">
+                            <div class="text-sm font-bold text-slate-700">艺人
+                              <div class="mt-2 flex flex-wrap gap-3 text-xs font-bold text-slate-600">
+                                <label class="inline-flex items-center gap-1"><input type="radio" name="publish-wyy-mode" value="link" checked class="accent-amber-500"> 填写主页链接</label>
+                                <label class="inline-flex items-center gap-1"><input type="radio" name="publish-wyy-mode" value="create" class="accent-amber-500"> 新建艺人</label>
+                              </div>
+                              <input id="publish-wyy-home" class="field mt-2" placeholder="网易云歌手主页链接">
+                            </div>
+                            <div id="publish-wyy-wav" class="space-y-2"></div>
+                            <div class="text-sm font-bold text-slate-700">授权时间<span class="text-orange-500"> *</span></div>
+                            <div class="flex flex-wrap items-center gap-2">
+                              <input id="publish-wyy-auth-start" type="datetime-local" class="field min-w-0 flex-1">
+                              <span class="text-xs font-semibold text-slate-400">至</span>
+                              <input id="publish-wyy-auth-end" type="datetime-local" class="field min-w-0 flex-1">
+                            </div>
+                          </div>
+                        </section>
+                        <section class="plat-card" data-plat-card="qs">
+                          <div class="plat-card-row">
+                            <label for="publish-qs" class="cursor-pointer">汽水音乐</label>
+                            <span class="ml-auto flex items-center gap-3">
+                              <input id="publish-qs" type="checkbox" checked class="h-4 w-4 accent-slate-900">
+                            </span>
+                          </div>
+                          <div id="publish-qs-body" class="mt-3 space-y-3 border-t border-slate-100 pt-3">
+                            <p class="text-xs leading-5 text-slate-500">和番茄捆绑。勾上汽水就会勾上番茄，授权时间也用这一段。</p>
+                            <div class="text-sm font-bold text-slate-700">艺人
+                              <div class="mt-2 flex flex-wrap gap-3 text-xs font-bold text-slate-600">
+                                <label class="inline-flex items-center gap-1"><input type="radio" name="publish-qs-mode" value="link" checked class="accent-amber-500"> 填写主页链接</label>
+                                <label class="inline-flex items-center gap-1"><input type="radio" name="publish-qs-mode" value="create" class="accent-amber-500"> 新建艺人</label>
+                              </div>
+                              <input id="publish-qs-home" class="field mt-2" placeholder="汽水音乐歌手主页链接">
+                            </div>
+                            <div class="text-sm font-bold text-slate-700">授权时间<span class="text-orange-500"> *</span></div>
+                            <div class="flex flex-wrap items-center gap-2">
+                              <input id="publish-qs-auth-start" type="datetime-local" class="field min-w-0 flex-1">
+                              <span class="text-xs font-semibold text-slate-400">至</span>
+                              <input id="publish-qs-auth-end" type="datetime-local" class="field min-w-0 flex-1">
+                            </div>
+                          </div>
+                        </section>
+                        <section class="plat-card" data-plat-card="dy">
+                          <div class="plat-card-row">
+                            <label for="publish-dy" class="cursor-pointer">抖音</label>
+                            <span class="ml-auto flex items-center gap-3">
+                              <input id="publish-dy" type="checkbox" checked class="h-4 w-4 accent-slate-900">
+                            </span>
+                          </div>
+                          <div id="publish-dy-body" class="mt-3 space-y-3 border-t border-slate-100 pt-3">
+                            <div class="text-sm font-bold text-slate-700">艺人
+                              <div class="mt-2 flex flex-wrap gap-3 text-xs font-bold text-slate-600">
+                                <label class="inline-flex items-center gap-1"><input type="radio" name="publish-dy-mode" value="link" checked class="accent-amber-500"> 填写主页链接</label>
+                                <label class="inline-flex items-center gap-1"><input type="radio" name="publish-dy-mode" value="create" class="accent-amber-500"> 新建艺人</label>
+                              </div>
+                              <input id="publish-dy-home" class="field mt-2" placeholder="抖音歌手主页链接">
+                            </div>
+                            <div class="text-sm font-bold text-slate-700">授权时间<span class="text-orange-500"> *</span></div>
+                            <div class="flex flex-wrap items-center gap-2">
+                              <input id="publish-dy-auth-start" type="datetime-local" class="field min-w-0 flex-1">
+                              <span class="text-xs font-semibold text-slate-400">至</span>
+                              <input id="publish-dy-auth-end" type="datetime-local" class="field min-w-0 flex-1">
+                            </div>
+                            <div id="publish-dy-auth-box" class="text-sm font-bold text-slate-700">授权形式<span class="text-orange-500"> *</span>
+                              <div class="mt-2 flex flex-wrap gap-3">
+                                <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-dy-auth" value="1" checked class="accent-orange-500"> 短视频非独家</label>
+                                <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-dy-auth" value="2" class="accent-orange-500"> 短视频独家</label>
+                              </div>
+                            </div>
+                            <div class="text-sm font-bold text-slate-700">推广片段<span class="text-orange-500"> *</span>
+                              <p class="mt-1 text-xs font-semibold leading-5 text-slate-400">橙色选段才会提交，默认 30 秒。播放器只试听。</p>
+                              <div id="publish-dy-clips" class="mt-2 space-y-2"></div>
+                            </div>
+                          </div>
+                        </section>
+                        <section class="plat-card" data-plat-card="ks">
+                          <div class="plat-card-row">
+                            <label for="publish-ks" class="cursor-pointer">快手</label>
+                            <span class="ml-auto flex items-center gap-3">
+                              <button type="button" id="publish-copy-dy" class="text-xs font-bold text-emerald-600">复制抖音授权信息</button>
+                              <input id="publish-ks" type="checkbox" checked class="h-4 w-4 accent-slate-900">
+                            </span>
+                          </div>
+                          <div id="publish-ks-body" class="mt-3 space-y-3 border-t border-slate-100 pt-3">
+                            <div class="text-sm font-bold text-slate-700">授权时间<span class="text-orange-500"> *</span></div>
+                            <div class="flex flex-wrap items-center gap-2">
+                              <input id="publish-ks-auth-start" type="datetime-local" class="field min-w-0 flex-1">
+                              <span class="text-xs font-semibold text-slate-400">至</span>
+                              <input id="publish-ks-auth-end" type="datetime-local" class="field min-w-0 flex-1">
+                            </div>
+                            <div id="publish-ks-auth-box" class="text-sm font-bold text-slate-700">授权形式<span class="text-orange-500"> *</span>
+                              <div class="mt-2 flex flex-wrap gap-3">
+                                <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-ks-auth" value="1" checked class="accent-orange-500"> 短视频非独家</label>
+                                <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-ks-auth" value="2" class="accent-orange-500"> 短视频独家</label>
+                              </div>
+                            </div>
+                            <div class="text-sm font-bold text-slate-700">推广片段<span class="text-orange-500"> *</span>
+                              <p class="mt-1 text-xs font-semibold leading-5 text-slate-400">和抖音分开选。橙色选段才会提交。</p>
+                              <div id="publish-ks-clips" class="mt-2 space-y-2"></div>
+                            </div>
+                          </div>
+                        </section>
+                        <section class="plat-card" data-plat-card="fq">
+                          <div class="plat-card-row">
+                            <label for="publish-fq" class="cursor-pointer">番茄</label>
+                            <span class="ml-auto flex items-center gap-3">
+                              <input id="publish-fq" type="checkbox" checked class="h-4 w-4 accent-slate-900">
+                            </span>
+                          </div>
+                          <div id="publish-fq-body" class="mt-3 space-y-3 border-t border-slate-100 pt-3">
+                            <p class="text-xs leading-5 text-slate-500">和汽水捆绑，不能单独勾选，也不能单独改授权时间。</p>
+                            <div class="text-sm font-bold text-slate-700">授权时间<span class="text-orange-500"> *</span></div>
+                            <div class="flex flex-wrap items-center gap-2">
+                              <input id="publish-fq-auth-start" type="datetime-local" class="field min-w-0 flex-1" disabled>
+                              <span class="text-xs font-semibold text-slate-400">至</span>
+                              <input id="publish-fq-auth-end" type="datetime-local" class="field min-w-0 flex-1" disabled>
+                            </div>
+                          </div>
+                        </section>
+                      </div>
+                  <p id="publish-key-platform-note" class="hidden text-xs text-slate-500">上全网要录音、词、曲都是普通版权、不可维权。现在只发酷狗和 QQ。</p>
+                  <p id="publish-clip-auth-note" class="text-xs text-slate-500">独家只能给一家。选了一家独家，另一家就不会发行。</p>
+                </div>
+                <div class="rounded-2xl border border-slate-200 p-4 space-y-4">
+                  <div class="flex items-center justify-between gap-3">
+                    <div>
+                      <div class="text-sm font-bold text-slate-900">授权已填好</div>
+                      <p id="publish-auth-summary" class="mt-1 text-sm text-slate-500">录音普通版权 · 自有 · 不可维权 · 词曲份额 100%</p>
                     </div>
-                    <div class="rounded-xl bg-slate-50 px-3 py-3 space-y-3">
-                      <div class="text-sm font-bold text-slate-800">录音授权</div>
-                      <div class="text-sm font-bold text-slate-700">授权形式
-                        <div class="mt-2 flex flex-wrap gap-4">
-                          <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-auth-recording" value="1" checked class="accent-orange-500"> 重点版权</label>
-                          <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-auth-recording" value="2" class="accent-orange-500"> 首发版权</label>
-                          <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-auth-recording" value="3" class="accent-orange-500"> 普通版权</label>
-                        </div>
-                      </div>
-                      <div class="text-sm font-bold text-slate-700">授权关系
-                        <div class="mt-2 flex flex-wrap gap-4">
-                          <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-rel-recording" value="1" checked class="accent-orange-500"> 自有</label>
-                          <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-rel-recording" value="2" class="accent-orange-500"> 代理</label>
-                        </div>
-                      </div>
-                      <div class="text-sm font-bold text-slate-700">维权
-                        <div class="mt-2 flex flex-wrap gap-4">
-                          <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-protect-recording" value="1" checked class="accent-orange-500"> 可维权</label>
-                          <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-protect-recording" value="2" class="accent-orange-500"> 不可维权</label>
-                        </div>
-                      </div>
-                    </div>
-                    <input id="publish-lyric-share" type="hidden" value="100">
-                    <input id="publish-composing-share" type="hidden" value="100">
+                    <button type="button" id="publish-auth-edit" class="shrink-0 text-sm font-bold text-amber-600">展开</button>
                   </div>
                   <div id="publish-auth-fields" class="hidden space-y-4 border-t border-slate-100 pt-4">
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label class="text-sm font-bold text-slate-700">版权签署方<input id="publish-subject" class="field mt-1 bg-slate-50" value="海南海之轨迹文化传媒有限公司" readonly></label>
                       <label class="text-sm font-bold text-slate-700">外显厂牌<input id="publish-brand" class="field mt-1" value="泓声无限"></label>
                     </div>
-                    <div class="flex flex-wrap gap-2">
-                      <span class="plat-chip is-fixed">酷狗音乐</span>
-                      <span class="plat-chip is-fixed">QQ 音乐</span>
-                      <label class="plat-chip"><input id="publish-wyy" type="checkbox" checked class="accent-amber-500"> 网易云</label>
-                      <label class="plat-chip"><input id="publish-qs" type="checkbox" checked class="accent-amber-500"> 汽水</label>
-                      <label class="plat-chip"><input id="publish-fq" type="checkbox" checked class="accent-amber-500"> 番茄</label>
-                      <label class="plat-chip"><input id="publish-dy" type="checkbox" checked class="accent-amber-500"> 抖音</label>
-                      <label class="plat-chip"><input id="publish-ks" type="checkbox" checked class="accent-amber-500"> 快手</label>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label class="text-sm font-bold text-slate-700">授权区域<select id="publish-auth-area" class="field mt-1"><option value="0" selected>中国大陆</option></select></label>
+                      <label class="text-sm font-bold text-slate-700">是否允许翻唱<select id="publish-cover" class="field mt-1"><option value="2" selected>不可翻唱</option><option value="1">可翻唱</option></select></label>
+                      <label class="text-sm font-bold text-slate-700">授权开始<input id="publish-right-start" type="date" class="field mt-1"></label>
+                      <label class="text-sm font-bold text-slate-700">授权截止<input id="publish-right-end" type="date" class="field mt-1"></label>
                     </div>
-                    <div class="text-sm font-bold text-slate-700">抖音 / 快手授权形式
-                      <div class="mt-2 flex flex-wrap gap-4">
-                        <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-clip-auth" value="1" checked class="accent-orange-500"> 短视频非独家</label>
-                        <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-clip-auth" value="2" class="accent-orange-500"> 短视频独家</label>
+                    <div class="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                      <div class="rounded-xl bg-slate-50 px-3 py-3 space-y-3">
+                        <div class="text-sm font-bold text-slate-800">录音授权</div>
+                        <div class="text-sm font-bold text-slate-700">授权形式
+                          <div class="mt-2 flex flex-wrap gap-3">
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-auth-recording" value="1" class="accent-orange-500"> 重点版权</label>
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-auth-recording" value="2" class="accent-orange-500"> 首发版权</label>
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-auth-recording" value="3" checked class="accent-orange-500"> 普通版权</label>
+                          </div>
+                        </div>
+                        <div class="text-sm font-bold text-slate-700">资产类型
+                          <div class="mt-2 flex flex-wrap gap-3">
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-rel-recording" value="1" checked class="accent-orange-500"> 自有</label>
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-rel-recording" value="2" class="accent-orange-500"> 代理</label>
+                          </div>
+                        </div>
+                        <div class="text-sm font-bold text-slate-700">是否可维权
+                          <div class="mt-2 flex flex-wrap gap-3">
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-protect-recording" value="1" class="accent-orange-500"> 是</label>
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-protect-recording" value="2" checked class="accent-orange-500"> 否</label>
+                          </div>
+                        </div>
+                        <label class="text-sm font-bold text-slate-700">原始版权公司<input id="publish-copyright-name" class="field mt-1" value="泓声无限"></label>
+                        <div class="text-sm font-bold text-slate-700">上游版权材料<span class="ml-1 font-semibold text-slate-400">可不传</span>
+                          <label class="mt-1 block text-xs font-semibold text-slate-500"><span data-material-name="recording">上传 pdf、word 或图片</span><input data-material="recording" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="mt-1 block"></label>
+                        </div>
+                      </div>
+                      <div class="rounded-xl bg-slate-50 px-3 py-3 space-y-3">
+                        <div class="text-sm font-bold text-slate-800">词授权</div>
+                        <div class="text-sm font-bold text-slate-700">授权形式
+                          <div class="mt-2 flex flex-wrap gap-3">
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-auth-lyric" value="1" class="accent-orange-500"> 重点版权</label>
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-auth-lyric" value="3" checked class="accent-orange-500"> 普通版权</label>
+                          </div>
+                        </div>
+                        <div class="text-sm font-bold text-slate-700">资产类型
+                          <div class="mt-2 flex flex-wrap gap-3">
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-rel-lyric" value="1" checked class="accent-orange-500"> 自有</label>
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-rel-lyric" value="2" class="accent-orange-500"> 代理</label>
+                          </div>
+                        </div>
+                        <label class="text-sm font-bold text-slate-700">授权份额<input id="publish-lyric-share" type="number" min="0" max="100" class="field mt-1" value="100"></label>
+                        <div class="text-sm font-bold text-slate-700">是否可维权
+                          <div class="mt-2 flex flex-wrap gap-3">
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-protect-lyric" value="1" class="accent-orange-500"> 是</label>
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-protect-lyric" value="2" checked class="accent-orange-500"> 否</label>
+                          </div>
+                        </div>
+                        <label class="text-sm font-bold text-slate-700">原始版权公司<input id="publish-copyright-lyric" class="field mt-1" value="泓声无限"></label>
+                        <div class="text-sm font-bold text-slate-700">上游版权材料<span class="ml-1 font-semibold text-slate-400">可不传</span>
+                          <label class="mt-1 block text-xs font-semibold text-slate-500"><span data-material-name="lyric">上传 pdf、word 或图片</span><input data-material="lyric" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="mt-1 block"></label>
+                        </div>
+                      </div>
+                      <div class="rounded-xl bg-slate-50 px-3 py-3 space-y-3">
+                        <div class="text-sm font-bold text-slate-800">曲授权</div>
+                        <div class="text-sm font-bold text-slate-700">授权形式
+                          <div class="mt-2 flex flex-wrap gap-3">
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-auth-composing" value="1" class="accent-orange-500"> 重点版权</label>
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-auth-composing" value="3" checked class="accent-orange-500"> 普通版权</label>
+                          </div>
+                        </div>
+                        <div class="text-sm font-bold text-slate-700">资产类型
+                          <div class="mt-2 flex flex-wrap gap-3">
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-rel-composing" value="1" checked class="accent-orange-500"> 自有</label>
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-rel-composing" value="2" class="accent-orange-500"> 代理</label>
+                          </div>
+                        </div>
+                        <label class="text-sm font-bold text-slate-700">授权份额<input id="publish-composing-share" type="number" min="0" max="100" class="field mt-1" value="100"></label>
+                        <div class="text-sm font-bold text-slate-700">是否可维权
+                          <div class="mt-2 flex flex-wrap gap-3">
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-protect-composing" value="1" class="accent-orange-500"> 是</label>
+                            <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-protect-composing" value="2" checked class="accent-orange-500"> 否</label>
+                          </div>
+                        </div>
+                        <label class="text-sm font-bold text-slate-700">原始版权公司<input id="publish-copyright-composing" class="field mt-1" value="泓声无限"></label>
+                        <div class="text-sm font-bold text-slate-700">上游版权材料<span class="ml-1 font-semibold text-slate-400">可不传</span>
+                          <label class="mt-1 block text-xs font-semibold text-slate-500"><span data-material-name="composing">上传 pdf、word 或图片</span><input data-material="composing" type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" class="mt-1 block"></label>
+                        </div>
                       </div>
                     </div>
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -770,7 +1681,7 @@
                     <div class="text-sm font-bold text-slate-700">是否加入互选广告
                       <div class="mt-2 flex flex-wrap gap-4">
                         <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-ad" value="1" checked class="accent-orange-500"> 加入</label>
-                        <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-ad" value="2" class="accent-orange-500"> 不加入</label>
+                        <label class="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700"><input type="radio" name="publish-ad" value="0" class="accent-orange-500"> 不加入</label>
                       </div>
                     </div>
                     <div class="text-sm font-bold text-slate-700">是否申请演艺位
@@ -790,22 +1701,24 @@
               </div>
 
               <div data-publish-panel="3" class="hidden space-y-4">
-                <div class="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
-                  <div class="text-sm font-black text-slate-900">非独家授权</div>
-                </div>
-                <div class="rounded-xl border border-slate-200 p-3 space-y-2">
-                  <div class="flex flex-wrap items-center gap-3">
-                    <button type="button" id="publish-contract" class="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-bold">打开授权书</button>
-                    <a id="publish-contract-link" href="#" target="_blank" rel="noreferrer" class="hidden text-sm font-bold text-emerald-700">再次打开授权书</a>
+                <div class="rounded-xl border border-slate-200 p-4 space-y-4">
+                  <div id="publish-contract-start" class="flex flex-wrap items-center gap-3">
+                    <input id="publish-signer-mobile" inputmode="numeric" autocomplete="off" maxlength="11" placeholder="授权人手机号" class="h-11 min-w-[12rem] flex-1 rounded-xl border border-slate-200 px-3 text-sm">
+                    <button type="button" id="publish-contract" class="btn-orange px-5 py-2.5 text-sm">签署协议</button>
                   </div>
-                  <p id="publish-contract-status" class="text-xs text-slate-500">还没有打开授权书。</p>
+                  <button type="button" id="publish-contract-open" class="btn-orange hidden px-5 py-2.5 text-sm">打开协议</button>
+                  <img id="publish-contract-qr" alt="" class="hidden">
+                  <p id="publish-contract-status" class="text-sm text-slate-600">填写授权人手机号，然后签署。未实名会先实名，姓名和证件号在授权书里按实名显示。</p>
+                  <button type="button" id="publish-contract-view" class="hidden text-sm font-bold text-slate-700">查看已签协议</button>
+                  <button type="button" id="publish-contract-redo" class="hidden text-sm font-bold text-slate-500">换手机号，重新发起</button>
                 </div>
               </div>
 
               <div class="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
                 <button type="button" id="publish-back" class="hidden px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-bold">上一步</button>
                 <button type="button" id="publish-next" class="btn-orange px-5 py-2.5 text-sm">下一步</button>
-                <button type="button" id="publish-draft" class="hidden px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-bold">保存草稿</button>
+                <button type="button" id="publish-draft" class="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-bold">存草稿</button>
+                <button type="button" id="publish-draft-clear" class="hidden px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-slate-500">清除草稿</button>
                 <button type="button" id="publish-submit" class="btn-orange hidden px-5 py-2.5 text-sm">提交发行</button>
               </div>
               <p id="publish-result" class="text-sm text-slate-600"></p>
@@ -913,7 +1826,7 @@
 
         <section id="account-gate" class="studio-box mx-auto max-w-md p-5 sm:p-6 hidden">
           <h3 id="account-form-title" class="text-lg font-black text-slate-900">账号登录</h3>
-          <p class="mt-1 text-sm text-slate-500 leading-relaxed">注册就有 50 积分。作曲配方、词作者重构、扩写和 AI 改词每次 10 积分。</p>
+          <p class="mt-1 text-sm text-slate-500 leading-relaxed">注册就有 50 积分。作曲配方、词作者重构、扩写和 AI 改词每次 10 积分。全能大师问榜不扣，对话每句 1 积分。</p>
           <div class="mt-4 space-y-2">
             <a class="oauth-btn oauth-google" href="/api/auth/oauth/google">
               <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3.1l5.7-5.7C34.2 6.1 29.4 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.7-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 16 19 12 24 12c3.1 0 5.8 1.2 8 3.1l5.7-5.7C34.2 6.1 29.4 4 24 4 16.3 4 9.6 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 10-2 13.6-5.2l-6.3-5.3C29.3 35.1 26.8 36 24 36c-5.3 0-9.7-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-1.1 3.2-3.5 5.7-6.7 7.1l6.3 5.3C37.4 38.4 44 34 44 24c0-1.3-.1-2.7-.4-3.5z"/></svg>
@@ -963,6 +1876,21 @@
                 <button type="button" id="account-logout" class="rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700">退出</button>
                 <button type="button" id="account-open-settings" class="rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700">接口设置 · <span id="account-engine-label">Gemini</span></button>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="suno-binding" class="studio-box p-5 sm:p-6">
+          <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div class="min-w-0">
+              <h3 class="text-lg font-black text-slate-900">Suno 账号</h3>
+              <p id="suno-binding-copy" class="mt-1 text-sm text-slate-500 leading-relaxed">登录本站账号后，绑定你自己的 Suno。每个本站账号单独保存，不会全站共用同一个 Suno。不需要 API key。生成歌曲使用这个账号绑定的 Suno 积分。</p>
+              <p id="suno-binding-status" class="mt-2 text-sm font-semibold text-slate-700">未绑定</p>
+            </div>
+            <div class="flex shrink-0 flex-wrap gap-2">
+              <button type="button" id="suno-bind" class="btn-orange px-4 py-2.5 text-sm">绑定 Suno</button>
+              <button type="button" id="suno-check" class="hidden rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700">检查连接</button>
+              <button type="button" id="suno-unbind" class="hidden rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700">解除绑定</button>
             </div>
           </div>
         </section>
@@ -1025,14 +1953,14 @@
           <button type="button" id="manage-billing" class="hidden text-sm font-semibold text-orange-700 hover:underline">管理订阅、付款方式和发票 →</button>
           <div class="text-xs leading-relaxed text-slate-400 space-y-1">
             <div>作曲配方、词作者重构、扩写、AI 改词：每次 10 积分。</div>
-            <div>选歌雷达和发布大师不另收费。打开 Suno 不扣积分，成曲仍在官网完成。</div>
+            <div>选歌雷达和发布大师不另收费。全能大师问榜不扣积分。对话每句 1 积分，做成一首按一次配方计 10 积分。打开 Suno 不扣积分，成曲仍在官网完成。</div>
             <div>会员积分按月重置为该档额度。已经开通的话，换档和取消都在账单页里完成，避免重复订阅。</div>
           </div>
         </section>
       </div>
 
-      <footer class="mt-8 border-t border-slate-200/80 pt-5 text-center text-xs text-slate-400">
-        已有 <span id="visit-count" class="font-semibold tabular-nums text-slate-600">—</span> 人次使用过本站
+      <footer class="mt-8 border-t border-slate-200/80 pt-5 text-center text-xs leading-relaxed text-slate-400">
+        有 <span id="visit-people" class="font-semibold tabular-nums text-slate-600">—</span> 人用过 <span id="visit-uses" class="font-semibold tabular-nums text-slate-600">—</span> 次本站，生成过 <span id="visit-songs" class="font-semibold tabular-nums text-slate-600">—</span> 首歌曲
       </footer>
     </div>
   </main>
@@ -1064,15 +1992,19 @@
     <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full max-h-[85vh] overflow-y-auto p-5 sm:p-6 relative space-y-3">
       <button type="button" id="close-settings" class="absolute top-4 right-4 text-slate-400">✕</button>
       <h3 class="text-sm font-bold text-slate-900">模型接口</h3>
-      <p class="text-[11px] text-slate-500 leading-relaxed">默认 Gemini 3.8 Flash，密钥放在服务器的 key.txt，不会下发到浏览器。改词和作曲都走这一路。听录音只能用 Gemini。</p>
+      <p class="text-[11px] text-slate-500 leading-relaxed">默认 Gemini 4 Hydrogen。列表含 Gemini 与百炼上的通义、Kimi、DeepSeek、GLM、MiniMax 等；三方模型需在百炼控制台先开通。听录音只能用 Gemini。</p>
+      <label class="text-sm font-bold text-slate-700 block">当前模型
+        <select id="settings-model" class="field mt-1 engine-model-select !ml-0 !max-w-none !rounded-xl !py-2.5" aria-label="选择模型"></select>
+      </label>
       <div class="flex bg-slate-100 p-0.5 rounded-lg text-sm font-semibold w-fit">
         <button type="button" id="provider-gemini" class="px-3 py-1 rounded-md bg-white text-slate-900 shadow-sm">Gemini</button>
         <button type="button" id="provider-bailian" class="px-3 py-1 rounded-md text-slate-500">阿里百炼</button>
       </div>
       <div id="bailian-fields" class="hidden space-y-2">
-        <label class="text-sm font-bold text-slate-700 block">接口地址<input id="bailian-base" class="field mt-1" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"></label>
-        <label class="text-sm font-bold text-slate-700 block">模型<input id="bailian-model" class="field mt-1" placeholder="qwen-plus"></label>
-        <label class="text-sm font-bold text-slate-700 block">密钥<input id="bailian-key" type="password" class="field mt-1" placeholder="百炼 API Key" autocomplete="off"></label>
+        <p class="text-[11px] text-slate-500 leading-relaxed">三个都留空，就用服务器上的百炼。要换自己的密钥时再填。自定义模型名可覆盖上面的选项。</p>
+        <label class="text-sm font-bold text-slate-700 block">接口地址，可选<input id="bailian-base" class="field mt-1" placeholder="留空用服务器地址"></label>
+        <label class="text-sm font-bold text-slate-700 block">自定义模型，可选<input id="bailian-model" class="field mt-1" placeholder="留空用上面所选，或 qwen-plus"></label>
+        <label class="text-sm font-bold text-slate-700 block">密钥，可选<input id="bailian-key" type="password" class="field mt-1" placeholder="留空用服务器密钥" autocomplete="off"></label>
         <label class="text-[11px] text-slate-500 block">密钥文件，可选<input id="bailian-file" type="file" accept=".csv,.txt,.json" class="mt-1 block text-sm"></label>
       </div>
       <p id="settings-note" class="text-[11px] text-emerald-700"></p>
@@ -1093,6 +2025,10 @@
     </div>
   </div>
   <nav class="m-nav md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur flex items-stretch">
+    <button type="button" data-workspace="all" id="m-nav-all" class="m-nav-btn flex-1 py-2 text-slate-400">
+      <span class="block text-lg leading-none">✦</span>
+      <span class="mt-0.5 block text-[10px] font-bold">全能</span>
+    </button>
     <button type="button" data-workspace="hot" id="m-nav-hot" class="m-nav-btn flex-1 py-2 text-orange-600">
       <span class="block text-lg leading-none">🔥</span>
       <span class="mt-0.5 block text-[10px] font-bold">选歌</span>
@@ -1105,6 +2041,10 @@
       <span class="block text-lg leading-none">✍️</span>
       <span class="mt-0.5 block text-[10px] font-bold">作词</span>
     </button>
+    <button type="button" data-workspace="promo" id="m-nav-promo" style="display:none" class="m-nav-btn flex-1 py-2 text-slate-400">
+      <span class="block text-lg leading-none">▶</span>
+      <span class="mt-0.5 block text-[10px] font-bold">MV</span>
+    </button>
     <button type="button" data-workspace="publish" id="m-nav-publish" class="m-nav-btn flex-1 py-2 text-slate-400">
       <span class="block text-lg leading-none">💿</span>
       <span class="mt-0.5 block text-[10px] font-bold">发布</span>
@@ -1114,8 +2054,18 @@
       <span class="mt-0.5 block text-[10px] font-bold">我的</span>
     </button>
   </nav>
+  <div id="publish-contract-frame-wrap" class="fixed inset-0 z-[70] hidden bg-slate-900/50 p-3 md:p-6">
+    <div class="mx-auto flex h-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+        <p class="text-sm font-bold text-slate-900">授权书</p>
+        <button type="button" id="publish-contract-frame-close" class="text-sm font-bold text-slate-500">关闭</button>
+      </div>
+      <iframe id="publish-contract-frame" title="授权书" credentialless class="h-full w-full bg-white"></iframe>
+    </div>
+  </div>
   <div id="toast" class="fixed bottom-24 left-4 right-4 mx-auto w-fit max-w-[calc(100%-2rem)] bg-slate-900 text-white text-sm font-medium px-3.5 py-2 rounded-lg shadow-xl transition-all duration-300 translate-y-16 opacity-0 pointer-events-none z-50 text-center md:bottom-8">提示</div>
-  <script src="app.js"></script>
-  <script src="publish.js?v=20261119copy" defer></script>
+  <script src="app.js?v=engine-models-4"></script>
+  <script src="publish.js?v=20261201home" defer></script>
+  <script src="promo.js" defer></script>
 </body>
 </html>

@@ -16,15 +16,38 @@ const SAMPLE = {
   notes: "这是格式示例。Style 贴风格框，Lyrics 里单独成行的方括号是段落和伴奏，方括号外面才是要唱的词。",
 };
 
+const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
+const DEFAULT_BAILIAN_MODEL = "qwen-plus";
+/** 完整列表由 /api/engine 下发；这里只作首屏回退。 */
+const ENGINE_MODELS = {
+  gemini: [
+    { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", hint: "性价比", group: "Gemini 4" },
+    { id: "gemini-4-neon", label: "Gemini 4 Neon", hint: "更强更快", group: "Gemini 4" },
+    { id: "gemini-4-carbon", label: "Gemini 4 Carbon", hint: "最强推理", group: "Gemini 4" },
+  ],
+  bailian: [
+    { id: "qwen-plus", label: "通义千问 Plus", hint: "均衡", group: "通义千问" },
+    { id: "qwen-max", label: "通义千问 Max", hint: "旗舰", group: "通义千问" },
+    { id: "qwen-flash", label: "通义千问 Flash", hint: "更快更省", group: "通义千问" },
+    { id: "kimi-k3", label: "Kimi K3", hint: "旗舰", group: "Kimi" },
+    { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", hint: "旗舰", group: "DeepSeek" },
+    { id: "glm-5.4", label: "GLM 5.4", hint: "最新", group: "智谱 GLM" },
+  ],
+};
+const MODEL_SELECT_IDS = ["maestro-model", "composer-model", "lyric-model", "settings-model"];
+
 const settings = loadSettings();
 const PLAN_NAMES = { basic: "基础版", pro: "专业版", max: "Max" };
-const userState = { credits: Number(localStorage.getItem("sm-credits") || 50) };
+const userState = { credits: 0 };
 let accountUser = null;
 let accountMode = "login";
 let accountResolved = false;
 let billingSnapshot = { subscriptionStatus: "none", plan: "", billingInterval: "" };
 let priceCatalog = null;
 let currentWorkspace = "hot";
+const WORKSPACE_KEY = "sunomaster-workspace";
+const TAG_MEMORY_KEY = "sunomaster-composer-tags";
+const LEFT_WORKSPACES = new Set(["all", "hot", "composer", "lyric", "publish"]);
 const selectedTags = new Set();
 let styleSource = "tags";
 const lyricPair = { source: "", next: "", sourceEdited: false, note: "", state: "" };
@@ -67,18 +90,62 @@ const AUTH_ERRORS = {
   failed: "第三方登录没有完成，请稍后再试",
 };
 
+const SUNO_ERRORS = {
+  login: "请先登录本站账号，再绑定 Suno",
+  denied: "你取消了 Suno 登录",
+  state: "Suno 登录状态过期了，请再点一次绑定",
+  failed: "Suno 绑定没有完成，请稍后再试",
+  redirect: "当前网站地址不能用来绑定 Suno。线上需要 https 的 PUBLIC_URL",
+  rate: "绑定试得太频繁，请稍后再来",
+};
+
 function bind() {
   document.querySelectorAll(".nav-btn, .m-nav-btn[data-workspace]").forEach((btn) => btn.addEventListener("click", () => switchWorkspace(btn.dataset.workspace)));
+  document.querySelectorAll("[data-login-guide]").forEach((button) => {
+    button.addEventListener("click", () => requireAccount("请先登录后再使用。注册就有 50 积分，登录后积分和会员跟着账号走。"));
+  });
+  $("maestro-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitMaestroComposer();
+  });
+  $("maestro-input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      submitMaestroComposer();
+    }
+  });
+  $("maestro-input").addEventListener("input", resizeMaestroInput);
+  $("maestro-mic")?.addEventListener("click", toggleMaestroMic);
+  $("maestro-hum-role")?.addEventListener("click", toggleHumRole);
+  $("maestro-song")?.addEventListener("change", onMaestroSong);
+  $("maestro-hum-clear")?.addEventListener("click", clearMaestroHum);
+  $("maestro-song-clear")?.addEventListener("click", clearMaestroSong);
+  $("maestro-demo")?.addEventListener("click", sendMaestroDemo);
+  $("maestro-new").addEventListener("click", newMaestroChat);
+  $("maestro-history-toggle").addEventListener("click", () => $("maestro-history").classList.toggle("is-open"));
+  $("maestro-backdrop").addEventListener("click", () => $("maestro-history").classList.remove("is-open"));
+  $("maestro-history-list").addEventListener("click", onMaestroHistory);
+  $("maestro-thread").addEventListener("click", onMaestroThread);
+  $("maestro-prompts").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-maestro-prompt]");
+    if (!button || maestroBusy) return;
+    $("maestro-input").value = button.dataset.maestroPrompt;
+    resizeMaestroInput();
+    submitMaestroComposer();
+  });
   document.querySelectorAll(".lyric-mtab").forEach((btn) => btn.addEventListener("click", () => switchLyricTab(btn.dataset.lyricTab)));
   $("mobile-account").addEventListener("click", () => switchWorkspace("account"));
   $("open-account").addEventListener("click", () => switchWorkspace("account"));
   $("account-form").addEventListener("submit", submitAccount);
   $("account-switch-mode").addEventListener("click", () => setAccountMode(accountMode === "login" ? "register" : "login"));
   $("account-logout").addEventListener("click", logoutAccount);
+  $("suno-bind").addEventListener("click", startSunoBind);
+  $("suno-check").addEventListener("click", () => loadSunoBinding(true));
+  $("suno-unbind").addEventListener("click", unbindSuno);
   $("account-open-settings").addEventListener("click", openSettings);
   window.addEventListener("popstate", () => {
     const onAccount = location.pathname === "/account" || location.pathname === "/login" || location.pathname === "/pricing";
-    switchWorkspace(onAccount ? "account" : (history.state?.workspace || "hot"), { silent: true });
+    switchWorkspace(onAccount ? "account" : (history.state?.workspace || savedWorkspace() || "hot"), { silent: true });
   });
   $("charge-btn").addEventListener("click", () => startCheckout("credits"));
   document.querySelectorAll("[data-vip-interval]").forEach((button) => {
@@ -99,16 +166,21 @@ function bind() {
   $("save-engine").addEventListener("click", saveSettings);
   $("test-engine").addEventListener("click", testEngine);
   $("bailian-file").addEventListener("change", onKeyFile);
+  MODEL_SELECT_IDS.forEach((id) => {
+    $(id)?.addEventListener("change", (event) => {
+      applyModelChoice(event.target.value, { persist: id !== "settings-model" });
+    });
+  });
+  fillModelSelects();
   $("song-search").addEventListener("input", renderDispatch);
   $("btn-toggle-search").addEventListener("click", () => setSearchOpen(!searchOpen));
   $("btn-view-list").addEventListener("click", () => setHotView("list"));
   $("btn-view-grid").addEventListener("click", () => setHotView("grid"));
   document.querySelectorAll(".mode-btn").forEach((btn) => btn.addEventListener("click", () => switchComposerMode(btn.dataset.mode)));
-  document.querySelectorAll("[data-tag]").forEach((btn) => {
-    if (btn.classList.contains("active")) selectedTags.add(tagText(btn));
-    btn.addEventListener("click", () => toggleTag(btn));
-  });
+  document.querySelectorAll("[data-tag]").forEach((btn) => btn.addEventListener("click", () => toggleTag(btn)));
   document.querySelectorAll("[data-direction]").forEach((btn) => btn.addEventListener("click", () => toggleDirection(btn)));
+  restoreComposerTags();
+  document.querySelectorAll("[data-tag].active").forEach((btn) => selectedTags.add(tagText(btn)));
   $("audio-file").addEventListener("change", onAudio);
   $("compose-btn").addEventListener("click", generatePackage);
   $("analyze-song").addEventListener("click", analyzeReferenceSong);
@@ -132,10 +204,13 @@ function bind() {
   $("style-text-content").addEventListener("input", updatePromptCounts);
   $("exclude-text-content").addEventListener("input", updatePromptCounts);
   $("composer-lyrics-rich").addEventListener("input", () => {
-    lyricPair[lyricView] = $("composer-lyrics-rich").value;
-    if (lyricView === "source") lyricPair.sourceEdited = true;
+    lyricPair.next = $("composer-lyrics-rich").value;
+    updateLyricCount();
   });
-  document.querySelectorAll("[data-lyric-view]").forEach((btn) => btn.addEventListener("click", () => setLyricView(btn.dataset.lyricView)));
+  $("composer-source-view").addEventListener("input", () => {
+    lyricPair.source = $("composer-source-view").value;
+    lyricPair.sourceEdited = true;
+  });
   $("rewrite-lyric").addEventListener("click", rewriteNextLyric);
   document.querySelectorAll("[data-meta]").forEach((btn) => btn.addEventListener("click", () => appendMetatag(btn.dataset.meta)));
   $("lyric-tongue").addEventListener("change", () => applyTongue($("lyric-tongue").value));
@@ -239,9 +314,19 @@ function getCustomerRef() {
   return id;
 }
 
+function paintVisitCount(data) {
+  const text = (value) => Number(value).toLocaleString("zh-CN");
+  const people = $("visit-people");
+  const uses = $("visit-uses");
+  const songs = $("visit-songs");
+  const peopleCount = data?.people ?? data?.count;
+  if (people && Number.isFinite(Number(peopleCount))) people.textContent = text(peopleCount);
+  if (uses && Number.isFinite(Number(data?.uses))) uses.textContent = text(data.uses);
+  if (songs && Number.isFinite(Number(data?.songs))) songs.textContent = text(data.songs);
+}
+
 async function loadVisitCount() {
-  const el = $("visit-count");
-  if (!el) return;
+  if (!$("visit-people") && !$("visit-uses") && !$("visit-songs")) return;
   const id = getCustomerRef();
   try {
     const data = await fetch("/api/visit", {
@@ -249,7 +334,7 @@ async function loadVisitCount() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }),
     }).then((r) => r.json());
-    if (Number.isFinite(data.count)) el.textContent = Number(data.count).toLocaleString("zh-CN");
+    paintVisitCount(data);
   } catch { /* 接口没起来时保持横线 */ }
 }
 
@@ -282,12 +367,25 @@ async function boot() {
   if (checkoutResult || authError || params.get("auth") || location.pathname === "/account" || location.pathname === "/login" || location.pathname === "/pricing") {
     if (checkoutResult || authError || params.get("auth")) history.replaceState({ workspace: "account" }, "", "/account");
     switchWorkspace("account", { silent: true });
+  } else {
+    const saved = LEFT_WORKSPACES.has(history.state?.workspace) ? history.state.workspace : savedWorkspace();
+    if (saved && saved !== "hot") switchWorkspace(saved, { silent: true });
   }
   if (authError) setAccountError(AUTH_ERRORS[authError] || AUTH_ERRORS.failed);
+  const sunoError = params.get("suno_error");
+  const sunoConnected = params.get("suno") === "connected";
+  if (sunoError || sunoConnected) {
+    history.replaceState({ workspace: "account" }, "", "/account");
+    switchWorkspace("account", { silent: true });
+    if (sunoConnected) toast("已绑定 Suno");
+    if (sunoError) toast(SUNO_ERRORS[sunoError] || SUNO_ERRORS.failed);
+  }
   loadCharts();
   const healthPromise = fetch("/api/health").then((r) => r.json()).catch(() => null);
+  const enginePromise = refreshEngineCatalog();
   loadCatalog();
   await loadAccount();
+  await enginePromise;
   const health = await healthPromise;
   if (health && !health.gemini) toast("服务器没有读到 Gemini 密钥");
   loadLyric();
@@ -468,7 +566,9 @@ async function openChartBoard(platform, code, name) {
   chartExpanded = false;
   focusSongId = "";
   renderDispatch();
-  $("chart-board")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (!(platform === "douyin" && code === "music")) {
+    $("chart-board")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   try {
     const data = await fetch(`/api/chart?platform=${encodeURIComponent(platform)}&code=${encodeURIComponent(code)}`).then(async (r) => {
       const body = await r.json();
@@ -478,6 +578,14 @@ async function openChartBoard(platform, code, name) {
     if (token !== chartToken) return;
     chartBoard = data;
     for (const song of data.songs || []) songMap.set(song.id, song);
+    if (platform === "douyin" && code === "music") {
+      const pages = new Map((data.songs || []).filter((song) => song.sourceUrl).map((song) => [song.songName, song.sourceUrl]));
+      const covers = new Map((data.songs || []).filter((song) => song.coverUrl).map((song) => [song.songName, song.coverUrl]));
+      for (const song of songMap.values()) {
+        if (!song.sourceUrl && pages.has(song.songName)) song.sourceUrl = pages.get(song.songName);
+        if (!song.coverUrl && covers.has(song.songName)) song.coverUrl = covers.get(song.songName);
+      }
+    }
     renderDispatch();
   } catch (error) {
     if (token !== chartToken) return;
@@ -508,42 +616,54 @@ function renderDispatch() {
     btn.addEventListener("click", () => {
       hotPlatform = btn.dataset.hotPlatform;
       if (openChart && openChart.platform !== hotPlatform) closeChart(false);
+      if (hotPlatform === "douyin" && (!openChart || openChart.platform !== "douyin")) {
+        openChartBoard("douyin", "music", "音乐榜");
+        return;
+      }
       renderDispatch();
     });
   });
   const q = $("song-search").value.trim().toLowerCase();
   const match = (song) => songOnPlatform(song, hotPlatform) && (!q || `${song.songName} ${song.singerName}`.toLowerCase().includes(q));
-  const insight = curation.insight || {};
-  const counts = insight.counts || {};
-  $("insight-panel").innerHTML = `
-    <div class="studio-box p-4 sm:p-6">
-      <p class="text-sm font-semibold text-orange-600">热点速递</p>
-      <h3 class="mt-2 text-xl font-bold text-slate-900 leading-snug sm:text-2xl">${linkMentions(insight.headline || "正在归纳")}</h3>
-      <p class="mt-2 text-sm text-slate-500">${esc(insight.note || "")}</p>
-      <p class="mt-1 text-sm text-slate-400">${esc([insight.today, insight.windowLabel].filter(Boolean).join(" · "))}</p>
-      <div class="mt-5 grid grid-cols-2 md:grid-cols-4 gap-3">
-        ${stat("新上榜", counts.newSongs)}
-        ${stat("七日首现", counts.debuts)}
-        ${stat("跨平台", counts.multi)}
-        ${stat("上升最快", counts.rising)}
-      </div>
-      <p class="mt-4 text-base leading-7 text-slate-700">${esc(insight.brief || "")}</p>
-      <ul class="mt-4 grid gap-2 sm:grid-cols-2">
-        ${(insight.bullets || []).map((item) => `<li class="rounded-xl bg-slate-50 border border-slate-100 px-4 py-3 text-sm leading-6 text-slate-700">${linkMentions(item)}</li>`).join("")}
-      </ul>
-    </div>`;
-  const fresh = (curation.newSongs || []).filter(match);
-  const rising = (curation.risingSongs || []).filter(match);
-  $("block-lists").innerHTML = `
-    ${listBlock("新上榜", curation.copy?.new || HOT_COPY.new, fresh, counts.newSongs, (song) => newCard(song))}
-    ${listBlock("上升最快", curation.copy?.rising || HOT_COPY.rising, rising, counts.rising, (song) => risingCard(song))}`;
-  const picks = (curation.potential || []).filter(match);
+  const songEntries = (list) => (list || []).filter((song) => !isChallengeListing(song));
+  const freshAll = songEntries(curation.newSongs);
+  const risingAll = songEntries(curation.risingSongs);
+  const fresh = freshAll.filter(match);
+  const rising = risingAll.filter(match);
+  const picksAll = (curation.potential || []).filter((song) => !isThemeSong(song) && !isChallengeListing(song));
+  if (hotPlatform === "douyin") {
+    for (const song of chartBoard?.songs || []) if (song?.id) songMap.set(song.id, song);
+  }
+  $("insight-panel").innerHTML = insightBox(hotPlatform === "all"
+    ? allInsight()
+    : platformConclusion(
+      hotPlatform,
+      freshAll.filter((song) => songOnPlatform(song, hotPlatform)),
+      risingAll.filter((song) => songOnPlatform(song, hotPlatform)),
+      picksAll.filter((song) => songOnPlatform(song, hotPlatform)),
+    ));
+  const douyinMusic = hotPlatform === "douyin" && (!openChart || openChart.code === "music");
+  $("block-lists").className = douyinMusic ? "grid grid-cols-1 gap-8" : "grid grid-cols-1 xl:grid-cols-2 gap-8";
+  const platformLabel = HOT_PLATFORM_LABEL[hotPlatform] || "";
+  const newCopy = hotPlatform === "all" ? (curation.copy?.new || HOT_COPY.new) : `近七日才出现在${platformLabel}歌曲榜上的歌。已经在热歌榜上的不列入。`;
+  const risingCopy = hotPlatform === "all" ? (curation.copy?.rising || HOT_COPY.rising) : `${platformLabel}近七日名次变化最大的歌。`;
+  const potentialCopy = hotPlatform === "all"
+    ? (curation.copy?.potential || HOT_COPY.potential)
+    : hotPlatform === "douyin"
+      ? "还没进热歌前十的歌。挑战话题不进这一池。"
+      : `还没进${platformLabel}热歌前十的歌。`;
+  $("block-lists").innerHTML = douyinMusic
+    ? douyinMusicBlock(chartBoard)
+    : `
+    ${listBlock("新上榜", newCopy, fresh, freshAll.length, (song) => newCard(song))}
+    ${listBlock("上升最快", risingCopy, rising, risingAll.length, (song) => risingCard(song))}`;
+  const picks = picksAll.filter(match);
   $("block-potential").innerHTML = `
     <div class="mb-4">
       <h3 class="text-xl font-black text-slate-900 sm:text-2xl">潜力池</h3>
-      <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">${esc(curation.copy?.potential || HOT_COPY.potential)}</p>
+      <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">${esc(potentialCopy)}</p>
     </div>
-    <div class="grid gap-3">${picks.map((song) => potentialCard(song)).join("") || `<p class="text-base text-slate-500">这一池按五条信号计分，曲库结果随后补上。</p>`}</div>`;
+    <div class="grid gap-3">${picks.map((song) => potentialCard(song)).join("") || `<p class="text-base text-slate-500">${hotPlatform === "douyin" ? "抖音音乐榜在上面。挑战话题不进潜力池。" : "这一池按五条信号计分，曲库结果随后补上。"}</p>`}</div>`;
   const pulses = (curation.pulses || []).length ? curation.pulses : [
     { label: "QQ音乐", chartCount: "—", newCount: "—", risingCount: "—" },
     { label: "网易云", chartCount: "—", newCount: "—", risingCount: "—" },
@@ -554,21 +674,150 @@ function renderDispatch() {
   ];
   const groups = (curation.groups || []).map((group) => ({
     ...group,
-    charts: (group.charts || []).filter((chart) => !isPlaylistChart(chart)),
+    charts: group.platform === "douyin"
+      ? DOUYIN_HOT_CHARTS
+      : (group.charts || []).filter((chart) => !isPlaylistChart(chart)),
   }));
+  const shownPulses = hotPlatform === "all" ? pulses : pulses.filter((pulse) => pulse.platform === hotPlatform || pulse.label === HOT_PLATFORM_LABEL[hotPlatform]);
+  const shownGroups = hotPlatform === "all" ? groups : groups.filter((group) => group.platform === hotPlatform);
+  const heatTitle = hotPlatform === "all" ? "平台热度" : `${HOT_PLATFORM_LABEL[hotPlatform] || ""}的榜`;
+  const heatCopy = hotPlatform === "all" ? (curation.copy?.heat || HOT_COPY.heat) : "点进某张榜，看这个平台当期的歌。";
   $("block-heat").innerHTML = `
     <div class="mb-4">
-      <h3 class="text-xl font-black text-slate-900 sm:text-2xl">平台热度</h3>
-      <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">${esc(curation.copy?.heat || HOT_COPY.heat)}</p>
+      <h3 class="text-xl font-black text-slate-900 sm:text-2xl">${esc(heatTitle)}</h3>
+      <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-500">${esc(heatCopy)}</p>
     </div>
     <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-      ${pulses.map((pulse) => `<div class="studio-box px-3 py-3 sm:px-5 sm:py-4"><div class="text-sm text-slate-500">${esc(pulse.label)}</div><div class="mt-1 text-2xl font-bold text-slate-900 sm:text-3xl">${pulse.chartCount} 榜</div><div class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-600"><span>新上 ${pulse.newCount}</span><span>上升 ${pulse.risingCount}</span></div></div>`).join("")}
+      ${shownPulses.map((pulse) => `<div class="studio-box px-3 py-3 sm:px-5 sm:py-4"><div class="text-sm text-slate-500">${esc(pulse.label)}</div><div class="mt-1 text-2xl font-bold text-slate-900 sm:text-3xl">${pulse.chartCount} 榜</div><div class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-600"><span>新上 ${pulse.newCount}</span><span>上升 ${pulse.risingCount}</span></div></div>`).join("")}
     </div>
-    <div class="grid gap-5">${groups.map((group) => `<div><div class="mb-2 text-lg font-bold text-slate-900">${esc(group.label)}</div><div class="flex flex-wrap gap-2">${(group.charts || []).map((chart) => {
+    <div class="grid gap-5">${shownGroups.map((group) => `<div><div class="mb-2 text-lg font-bold text-slate-900">${esc(group.label)}</div><div class="flex flex-wrap gap-2">${(group.charts || []).map((chart) => {
       const on = openChart && openChart.platform === group.platform && openChart.code === chart.chartCode;
       return `<button type="button" data-open-chart="${esc(group.platform)}" data-chart-code="${esc(chart.chartCode)}" data-chart-name="${esc(chart.chartName)}" class="chart-pill rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-700 ${on ? "is-on" : ""}">${esc(chart.chartName)}</button>`;
     }).join("")}</div></div>`).join("")}</div>`;
   renderChartBoard();
+}
+
+function songTitles(songs, count = 3) {
+  return songs.slice(0, count).map((song) => `《${song.songName}》`).join("、");
+}
+
+function allInsight() {
+  const insight = curation.insight || {};
+  const counts = insight.counts || {};
+  return {
+    kicker: "热点速递",
+    headline: insight.headline || "正在归纳",
+    note: insight.note || "",
+    today: insight.today,
+    windowLabel: insight.windowLabel,
+    brief: insight.brief || "",
+    bullets: insight.bullets || [],
+    stats: [
+      ["新上榜", counts.newSongs],
+      ["七日首现", counts.debuts],
+      ["跨平台", counts.multi],
+      ["上升最快", counts.rising],
+    ],
+  };
+}
+
+function riseLine(song) {
+  const delta = Number(song?.maxDelta) || 0;
+  const now = song?.bestRankToday;
+  if (delta > 0) return `升 ${delta} 位，现最好名次第 ${now}`;
+  if (song?.bestRankOldest != null && Number(song.bestRankOldest) > Number(now)) {
+    return `名次从第 ${song.bestRankOldest} 到第 ${now}`;
+  }
+  const charts = Number(song?.chartCount) || 0;
+  if (charts > 1) return `现最好名次第 ${now}，同平台 ${charts} 张榜`;
+  return `现最好名次第 ${now}`;
+}
+
+function platformConclusion(platform, fresh, rising, picks) {
+  const label = HOT_PLATFORM_LABEL[platform] || platform;
+  const meta = curation.insight || {};
+  if (platform === "douyin" && (!openChart || openChart.code === "music")) return douyinConclusion(picks, meta);
+  const debuts = fresh.filter((song) => (song.platforms || []).some((item) => item.platform === platform && item.isDebut));
+  const fastest = rising.reduce((best, song) => (Number(song.maxDelta) > Number(best?.maxDelta || 0) ? song : best), null);
+  const leadRise = Number(fastest?.maxDelta) > 0 ? fastest : rising[0];
+  const spread = rising.find((song) => song.chartCount >= 2 && song.id !== leadRise?.id);
+  let headline = `${label}今天这一栏暂时没有歌`;
+  if (leadRise) headline = `${label}上升最快：《${leadRise.songName}》，${riseLine(leadRise)}`;
+  else if (fresh[0]) headline = `${label}新上榜：《${fresh[0].songName}》`;
+  else if (picks[0]) headline = `${label}潜力：《${picks[0].songName}》`;
+  const bullets = [];
+  if (fresh.length) bullets.push(`新上榜 ${fresh.length} 首${debuts.length ? `，近七日首次出现 ${debuts.length} 首` : ""}。先看${songTitles(fresh)}。`);
+  if (leadRise) {
+    bullets.push(Number(leadRise.maxDelta) > 0
+      ? `升幅最大是《${leadRise.songName}》，${riseLine(leadRise)}。`
+      : `上升里排最前的是《${leadRise.songName}》，${riseLine(leadRise)}。`);
+  }
+  if (spread) bullets.push(`同平台跨榜可看《${spread.songName}》，覆盖 ${spread.chartCount} 张榜。`);
+  if (picks[0]) bullets.push(`潜力池里先看${songTitles(picks, 2)}，还没进热歌前十。`);
+  if (!bullets.length) bullets.push(`${label}近七日没有新上榜，也没有算出明显升幅。`);
+  return {
+    kicker: label,
+    headline,
+    note: `只看${label}。`,
+    today: meta.today,
+    windowLabel: meta.windowLabel,
+    brief: `${label}近七日歌曲榜。新上榜 ${fresh.length} 首，上升 ${rising.length} 首，潜力 ${picks.length} 首。`,
+    bullets,
+    stats: [
+      ["新上榜", fresh.length],
+      ["七日首现", debuts.length],
+      ["上升最快", rising.length],
+      ["潜力", picks.length],
+    ],
+  };
+}
+
+function douyinConclusion(picks, meta) {
+  const songs = (chartBoard?.songs || []).filter((song) => song.kind !== "theme");
+  const top = songs[0];
+  const climbers = songs.filter((song) => Number(song.delta) > 0).sort((a, b) => Number(b.delta) - Number(a.delta));
+  const fastest = climbers[0];
+  const fresh = songs.filter((song) => song.isNew);
+  let headline = "正在读抖音音乐榜";
+  if (chartBoard?.error) headline = "抖音音乐榜暂时读不到";
+  else if (chartBoard && top) headline = `抖音音乐榜第一：《${top.songName}》`;
+  else if (chartBoard) headline = "抖音今天还没有音乐榜";
+  const bullets = [];
+  if (top) bullets.push(`当期第一是《${top.songName}》${top.singerName ? `，${top.singerName}` : ""}。`);
+  if (fastest) bullets.push(`升得最多的是《${fastest.songName}》，升 ${fastest.delta} 位，现第 ${fastest.rank}。`);
+  if (fresh.length) bullets.push(`新上这张榜 ${fresh.length} 首。先看${songTitles(fresh)}。`);
+  if (picks[0]) bullets.push(`潜力池里先看${songTitles(picks, 2)}，还没进热歌前十。`);
+  return {
+    kicker: "抖音",
+    headline,
+    note: "只看抖音音乐榜上的歌。",
+    today: meta.today,
+    windowLabel: meta.windowLabel,
+    brief: songs.length ? `抖音音乐榜当期 ${songs.length} 首。新上 ${fresh.length} 首，名次上升 ${climbers.length} 首。` : "",
+    bullets,
+    stats: [
+      ["音乐榜", songs.length || (chartBoard ? 0 : "—")],
+      ["新上榜", songs.length ? fresh.length : "—"],
+      ["名次上升", songs.length ? climbers.length : "—"],
+      ["潜力", picks.length],
+    ],
+  };
+}
+
+function insightBox(digest) {
+  const meta = [digest.today, digest.windowLabel].filter(Boolean).join(" · ");
+  const stats = (digest.stats || []).map(([label, value]) => stat(label, value)).join("");
+  const bullets = (digest.bullets || []).filter(Boolean).map((item) => `<li class="rounded-xl bg-slate-50 border border-slate-100 px-4 py-3 text-sm leading-6 text-slate-700">${linkMentions(item)}</li>`).join("");
+  return `
+    <div class="studio-box p-4 sm:p-6">
+      <p class="text-sm font-semibold text-orange-600">${esc(digest.kicker || "")}</p>
+      <h3 class="mt-2 text-xl font-bold text-slate-900 leading-snug sm:text-2xl">${linkMentions(digest.headline || "正在归纳")}</h3>
+      ${digest.note ? `<p class="mt-2 text-sm text-slate-500">${esc(digest.note)}</p>` : ""}
+      ${meta ? `<p class="mt-1 text-sm text-slate-400">${esc(meta)}</p>` : ""}
+      <div class="mt-5 grid grid-cols-2 md:grid-cols-4 gap-3">${stats}</div>
+      ${digest.brief ? `<p class="mt-4 text-base leading-7 text-slate-700">${esc(digest.brief)}</p>` : ""}
+      ${bullets ? `<ul class="mt-4 grid gap-2 sm:grid-cols-2">${bullets}</ul>` : ""}
+    </div>`;
 }
 
 function stat(label, value) {
@@ -582,6 +831,13 @@ function shownSongs(songs) {
   return extra ? [extra, ...head] : head;
 }
 
+function douyinMusicBlock(board) {
+  const songs = (board?.songs || []).filter((song) => song.kind !== "theme");
+  const waiting = !board ? "正在读取抖音音乐榜…" : board.error ? board.error : "";
+  const cards = songs.slice(0, 20).map((song) => chartTrackCard(song)).join("");
+  return `<div><div class="mb-3 sm:mb-4"><div class="flex items-baseline justify-between gap-3"><h3 class="text-xl font-black text-slate-900 sm:text-2xl">抖音音乐榜</h3><span class="shrink-0 text-sm text-slate-400">全部 ${songs.length}</span></div><p class="mt-1.5 text-sm leading-6 text-slate-500">抖音当天的音乐热榜。这些是歌，有歌手。名次按平台顺序，热度是平台热度值。新上榜和上升最快按酷狗、QQ 的七日名次算，抖音不走那一栏。</p></div><div class="song-stack grid gap-3">${cards || `<p class="text-base text-slate-500">${esc(waiting || "今天还没有音乐榜。")}</p>`}</div></div>`;
+}
+
 function listBlock(title, copy, songs, total, render) {
   const empty = hotPlatform === "all" ? "歌曲名单还在传。" : "这个平台这一栏暂时没有歌。";
   const count = hotPlatform === "all" ? (total ?? songs.length) : songs.length;
@@ -589,10 +845,19 @@ function listBlock(title, copy, songs, total, render) {
 }
 
 const HOT_PLATFORM_LABEL = { qq: "QQ音乐", netease: "网易云", kugou: "酷狗", douyin: "抖音", qishui: "汽水", fanqie: "番茄" };
+const DOUYIN_HOT_CHARTS = [
+  { chartCode: "music", chartName: "音乐榜" },
+  { chartCode: "hot_search", chartName: "热搜榜" },
+  { chartCode: "rising", chartName: "上升热点" },
+  { chartCode: "topics", chartName: "话题热榜" },
+  { chartCode: "searches", chartName: "热门搜索词" },
+];
+const DOUYIN_HOT_CODES = new Set(DOUYIN_HOT_CHARTS.map((chart) => chart.chartCode));
 
 function renderChartBoard() {
   const board = $("chart-board");
-  if (!openChart) {
+  const inlineMusic = hotPlatform === "douyin" && openChart?.code === "music";
+  if (!openChart || inlineMusic) {
     board.classList.add("hidden");
     board.innerHTML = "";
     return;
@@ -609,36 +874,90 @@ function renderChartBoard() {
     return;
   }
   const songs = chartBoard.songs || [];
+  const douyinHot = openChart.platform === "douyin" && DOUYIN_HOT_CODES.has(openChart.code);
+  const themeBoard = songs.some((song) => song.kind === "theme") || openChart.code === "challenge";
+  const unit = douyinHot ? (openChart.code === "music" ? "首" : "条") : themeBoard ? "个话题" : "首";
   const visible = chartExpanded ? songs : songs.slice(0, 20);
   const more = songs.length > visible.length
-    ? `<button type="button" data-chart-more class="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-200">展开全部 ${songs.length} 首</button>`
+    ? `<button type="button" data-chart-more class="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-200">展开全部 ${songs.length} ${unit}</button>`
     : "";
   board.innerHTML = `
     <div class="space-y-4">
       <div>
         <button type="button" data-close-chart class="text-sm font-semibold text-slate-500 hover:text-slate-900">← 返回选歌</button>
         <h3 class="mt-2 text-xl font-black text-slate-900 sm:text-2xl">${esc(chartBoard.platformLabel || "")} · ${esc(chartBoard.chartName || openChart.name || "")}</h3>
-        <p class="mt-1.5 text-sm text-slate-500">当期 ${songs.length} 首。点歌可以试听，或带去作曲、对标写词。</p>
+        <p class="mt-1.5 text-sm text-slate-500">${douyinHot ? `当期 ${songs.length} ${unit}。这是当天写入数据库的抖音热榜，打开页面不会重新请求接口。` : themeBoard ? `当期 ${songs.length} 个话题。抖音挑战榜是话题，不是歌，数字是使用人数。` : `当期 ${songs.length} 首。点歌可以试听，或带去作曲、对标写词。`}</p>
       </div>
-      <div class="song-stack grid gap-3">${visible.map((song) => chartTrackCard(song)).join("") || `<p class="text-base text-slate-500">这张榜暂时没有歌。</p>`}</div>
+      <div class="song-stack grid gap-3">${visible.map((song) => chartTrackCard(song)).join("") || `<p class="text-base text-slate-500">${douyinHot ? "今天还没有这张榜的每日快照。" : themeBoard ? "这张榜暂时没有话题。" : "这张榜暂时没有歌。"}</p>`}</div>
       ${more}
     </div>`;
 }
 
+function isUsageLabel(value) {
+  const raw = String(value || "").trim();
+  return /^\d+$/.test(raw) || /^使用\s*\d+$/.test(raw);
+}
+
+function usageNumber(value) {
+  const raw = String(value || "").trim();
+  if (/^\d+$/.test(raw)) return Number(raw);
+  const match = raw.match(/^使用\s*(\d+)$/);
+  return match ? Number(match[1]) : 0;
+}
+
+function isChallengeListing(song) {
+  if (song?.kind === "theme" || song?.chartCode === "challenge") return true;
+  const charts = [
+    ...(song?.charts || []),
+    ...(song?.platforms || []).flatMap((item) => item.charts || []),
+  ];
+  return charts.some((chart) => chart?.chartCode === "challenge" || chart?.chartName === "挑战榜");
+}
+
+function isThemeSong(song) {
+  return song?.kind === "theme" || song?.chartCode === "challenge" || song?.chartName === "挑战榜" || isUsageLabel(song?.singerName);
+}
+
+function creditedArtist(song) {
+  if (isThemeSong(song)) return "";
+  const name = String(song?.singerName || "").trim();
+  if (!name || isUsageLabel(name) || name === "未知歌手" || name === "抖音" || name === "歌手待补") return "";
+  return name;
+}
+
+function songCredit(song) {
+  const artist = creditedArtist(song);
+  if (artist) return artist;
+  const count = Number(song?.useCount) || usageNumber(song?.singerName);
+  if (count > 0) return `${count} 人使用`;
+  if (isThemeSong(song)) return "挑战话题";
+  return "歌手待补";
+}
+
+function coverSrc(url) {
+  const text = String(url || "");
+  if (/^https?:\/\//i.test(text) || text.startsWith("/covers/")) return text;
+  return "";
+}
+
 function coverHtml(song) {
   const box = "song-cover shrink-0 rounded-2xl bg-slate-100";
-  if (!/^https?:\/\//i.test(song.coverUrl || "")) {
+  const src = coverSrc(song.coverUrl);
+  if (!src) {
     return `<div class="${box} flex items-center justify-center text-xs text-slate-400">封面</div>`;
   }
-  return `<img src="${esc(song.coverUrl)}" alt="" loading="lazy" decoding="async" class="${box} object-cover">`;
+  return `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" class="${box} object-cover">`;
 }
 
 function chartLine(song) {
   const bits = [];
   for (const item of song.platforms || []) {
+    if (hotPlatform !== "all" && item.platform !== hotPlatform) continue;
     for (const chart of item.charts || []) bits.push(`${item.label} ${chart.chartName} #${chart.rank}`);
   }
-  for (const chart of song.charts || []) bits.push(`${song.platformLabel || ""} ${chart.chartName} #${chart.rank}`.trim());
+  if (hotPlatform === "all" || song.platform === hotPlatform) {
+    for (const chart of song.charts || []) bits.push(`${song.platformLabel || ""} ${chart.chartName} #${chart.rank}`.trim());
+  }
   return bits.slice(0, 3).join(" · ");
 }
 
@@ -677,7 +996,7 @@ function songShell(song, opts) {
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap gap-1.5">${opts.badges}</div>
           <h3 class="mt-1 truncate text-lg font-bold text-slate-900 sm:text-xl">${esc(song.songName)}</h3>
-          <p class="truncate text-sm text-slate-500 sm:text-base">${esc(song.singerName || "歌手待补")}</p>
+          <p class="truncate text-sm text-slate-500 sm:text-base">${esc(songCredit(song))}</p>
         </div>
         <div class="flex shrink-0 items-start gap-1.5">
           <div class="rank-compact text-right leading-none">
@@ -700,10 +1019,11 @@ function songShell(song, opts) {
 }
 
 function newCard(song) {
+  const platforms = (song.platforms || []).filter((item) => hotPlatform === "all" || item.platform === hotPlatform);
   const badges = [
-    song.isMultiPlatform ? `<span class="rounded-full bg-amber-100 px-2 py-0.5 text-sm text-amber-800">多平台</span>` : "",
+    hotPlatform === "all" && song.isMultiPlatform ? `<span class="rounded-full bg-amber-100 px-2 py-0.5 text-sm text-amber-800">多平台</span>` : "",
     song.isDebut ? `<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-sm text-emerald-800">七日首现</span>` : "",
-    ...(song.platforms || []).map((item) => `<span class="rounded-full bg-slate-100 px-2 py-0.5 text-sm text-slate-600">${esc(item.label)}</span>`),
+    ...platforms.map((item) => `<span class="rounded-full bg-slate-100 px-2 py-0.5 text-sm text-slate-600">${esc(item.label)}</span>`),
   ].join("");
   return songShell(song, { badges, rankLabel: "最好名次", rankValue: esc(song.bestRank), extra: chartLine(song) });
 }
@@ -721,7 +1041,9 @@ function chartTrackCard(song) {
       ? `<span class="font-semibold text-rose-600">↓${esc(Math.abs(song.delta))}</span>`
       : "";
   const badges = `<span class="rounded-full bg-slate-100 px-2 py-0.5 text-sm text-slate-600">${esc(song.platformLabel || "")}</span>${song.isNew ? `<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-sm text-emerald-800">新上榜</span>` : ""}${move}`;
-  const rankSub = song.prevRank != null ? `上期 #${esc(song.prevRank)}` : "";
+  const heat = Number(song.heat);
+  const heatLabel = Number.isFinite(heat) && heat > 0 ? `热度 ${heat.toLocaleString("zh-CN")}` : "";
+  const rankSub = [heatLabel, song.prevRank != null ? `上期 #${esc(song.prevRank)}` : ""].filter(Boolean).join(" · ");
   return songShell(song, { badges, rankLabel: "名次", rankValue: `#${esc(song.rank)}`, rankSub });
 }
 
@@ -736,19 +1058,19 @@ async function sendHotToLyricDesk(id) {
   clearTimeout(lyricDeskTimer);
   const seq = ++lyricDeskSeq;
   $("lyric-title-input").value = song.songName;
-  $("lyric-artist-input").value = song.singerName || "";
+  $("lyric-artist-input").value = creditedArtist(song);
   if (!$("lyric-theme-input").value.trim()) $("lyric-theme-input").value = song.songName;
   switchWorkspace("lyric");
   switchLyricTab("editor");
   showLyricSource("", "正在搜索原词…");
-  const found = await requestLyrics(song.songName, song.singerName);
+  const found = await requestLyrics(song.songName, creditedArtist(song));
   if (seq !== lyricDeskSeq) return;
   showLyricSource(found.lyrics, found.lyrics ? "原词来自网络搜索。" : "没搜到这首歌的原词。");
   if (!found.lyrics) {
     toast(`没搜到《${song.songName}》的原词`);
     return;
   }
-  rememberComposerLyrics(song.songName, song.singerName, found.lyrics);
+  rememberComposerLyrics(song.songName, creditedArtist(song), found.lyrics);
   const filled = adoptOriginalLyric(found.lyrics);
   toast(filled ? `已带《${song.songName}》的原词，仍保持原词作者风格` : `已显示《${song.songName}》的原词`);
 }
@@ -765,7 +1087,7 @@ function sendHotToComposer(id) {
   const song = songMap.get(id);
   if (!song) return;
   $("ref-song").value = song.songName;
-  $("ref-artist").value = song.singerName;
+  $("ref-artist").value = creditedArtist(song);
   scheduleSourceLyrics();
   switchWorkspace("composer");
   refreshAnalyzeHint();
@@ -856,6 +1178,7 @@ function toggleTag(btn) {
   if (styleSource === "model") toast("已改回标签拼装");
   styleSource = "tags";
   syncStyleFromTags();
+  persistComposerTags();
 }
 
 function syncStyleFromTags() {
@@ -878,10 +1201,46 @@ function toggleDirection(btn) {
   const value = btn.dataset.direction;
   const on = !btn.classList.contains("active");
   btn.classList.toggle("active", on);
-  if (!on) return;
-  for (const other of CLASHES[value] || []) {
-    const node = document.querySelector(`[data-direction="${other}"]`);
-    if (node) node.classList.remove("active");
+  if (on) {
+    for (const other of CLASHES[value] || []) {
+      const node = document.querySelector(`[data-direction="${other}"]`);
+      if (node) node.classList.remove("active");
+    }
+  }
+  persistComposerTags();
+}
+
+function persistComposerTags() {
+  const tags = {};
+  for (const group of ["genre", "vocal", "instruments", "mood"]) {
+    const host = document.querySelector(`#section-tag-matrix [data-tags="${group}"]`);
+    tags[group] = host ? [...host.querySelectorAll("[data-tag].active")].map((btn) => tagText(btn)) : [];
+  }
+  const directions = [...document.querySelectorAll("[data-direction].active")].map((btn) => btn.dataset.direction);
+  try { localStorage.setItem(TAG_MEMORY_KEY, JSON.stringify({ tags, directions })); } catch { /* 隐私模式写不进去 */ }
+}
+
+function restoreComposerTags() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(TAG_MEMORY_KEY) || "null"); } catch { saved = null; }
+  if (!saved || !saved.tags || typeof saved.tags !== "object") return;
+  document.querySelectorAll("[data-tag]").forEach((btn) => btn.classList.remove("active"));
+  for (const group of ["genre", "vocal", "instruments", "mood"]) {
+    for (const label of cleanTagList(saved.tags[group])) {
+      const btn = ensureTagChip(group, label);
+      if (btn) btn.classList.add("active");
+    }
+  }
+  if (!Array.isArray(saved.directions)) return;
+  document.querySelectorAll("[data-direction]").forEach((btn) => btn.classList.remove("active"));
+  for (const value of saved.directions) {
+    const btn = [...document.querySelectorAll("[data-direction]")].find((node) => node.dataset.direction === value);
+    if (!btn) continue;
+    btn.classList.add("active");
+    for (const other of CLASHES[value] || []) {
+      const node = [...document.querySelectorAll("[data-direction]")].find((item) => item.dataset.direction === other);
+      if (node) node.classList.remove("active");
+    }
   }
 }
 
@@ -895,8 +1254,7 @@ async function onAudio() {
   }
   if (settings.provider === "bailian") {
     toast("听录音只能用 Gemini，已切回 Gemini");
-    settings.provider = "gemini";
-    reflectEngine();
+    applyModelChoice(settings.geminiModel || DEFAULT_GEMINI_MODEL, { persist: true });
   }
   stopAllAuditions();
   audioPayload = null;
@@ -970,6 +1328,7 @@ async function runGenerate({ song, artist, direction, lyrics, audio, buttons, bu
   for (const button of buttons) button.textContent = busyLabel;
   $("compose-working").textContent = working;
   $("compose-working").classList.remove("hidden");
+  let syncedCredits = false;
   try {
     const response = await fetch("/api/generate", {
       method: "POST",
@@ -985,7 +1344,15 @@ async function runGenerate({ song, artist, direction, lyrics, audio, buttons, bu
       }),
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "生成失败");
+    if (Number.isFinite(Number(data.credits))) {
+      applyServerCredits(data.credits);
+      syncedCredits = true;
+    }
+    if (!response.ok) {
+      const err = new Error(data.error || "生成失败");
+      err.status = response.status;
+      throw err;
+    }
     showPackage(data.result, { keepTitle });
     highlightTags(data.result);
     refreshAnalyzeHint();
@@ -993,8 +1360,9 @@ async function runGenerate({ song, artist, direction, lyrics, audio, buttons, bu
     else $("analyze-hint").textContent = song ? `已按《${song}》写好右边的提示词。` : "配方已写入右边。";
     toast(done);
   } catch (error) {
-    if (!fromAssistant) refund(10);
-    toast(error.message || "生成失败");
+    if (!fromAssistant && !syncedCredits) refund(10);
+    if (/请先登录/.test(String(error?.message || ""))) requireAccount(error.message);
+    else toast(error.message || "生成失败");
     if (fromAssistant) throw error;
   } finally {
     if (!fromAssistant) busy = false;
@@ -1012,7 +1380,7 @@ function showPackage(result, options = {}) {
   $("exclude-text-content").value = result.exclude || "";
   $("simple-mode-content").value = result.simple || "";
   lyricPair.next = result.lyrics || "";
-  paintLyricView(lyricPair.next ? "next" : "source");
+  paintLyricView("next");
   $("composer-notes").textContent = result.notes || "";
   if (result.title && !options.keepTitle) $("lyric-title-input").value = result.title;
   updatePromptCounts();
@@ -1021,7 +1389,7 @@ function showPackage(result, options = {}) {
 async function rewriteNextLyric() {
   if (busy) return;
   await ensureComposerLyrics();
-  if (lyricView === "next") lyricPair.next = $("composer-lyrics-rich").value;
+  lyricPair.next = $("composer-lyrics-rich").value;
   const style = $("style-text-content").value.trim();
   const source = String(lyricPair.source || "").trim();
   if (!style && !source) {
@@ -1035,6 +1403,7 @@ async function rewriteNextLyric() {
   button.textContent = "写作中";
   $("compose-working").textContent = "正在按曲风和原词再写一版…";
   $("compose-working").classList.remove("hidden");
+  let syncedCredits = false;
   try {
     const response = await fetch("/api/generate", {
       method: "POST",
@@ -1042,6 +1411,7 @@ async function rewriteNextLyric() {
       body: JSON.stringify({
         lyricOnly: true,
         song: $("ref-song").value.trim(),
+        direction: [...document.querySelectorAll("[data-direction].active")].map((btn) => btn.dataset.direction).join("，"),
         style,
         exclude: $("exclude-text-content").value.trim(),
         sourceLyrics: source,
@@ -1050,14 +1420,19 @@ async function rewriteNextLyric() {
       }),
     });
     const data = await response.json();
+    if (Number.isFinite(Number(data.credits))) {
+      applyServerCredits(data.credits);
+      syncedCredits = true;
+    }
     if (!response.ok) throw new Error(data.error || "没有写成");
     lyricPair.next = data.result?.lyrics || "";
     if (!lyricPair.next) throw new Error("没有写成");
     paintLyricView("next");
     toast("已换一版新词");
   } catch (error) {
-    refund(10);
-    toast(error.message || "没有写成");
+    if (!syncedCredits) refund(10);
+    if (/请先登录/.test(String(error?.message || ""))) requireAccount(error.message);
+    else toast(error.message || "没有写成");
   } finally {
     busy = false;
     button.disabled = false;
@@ -1068,24 +1443,30 @@ async function rewriteNextLyric() {
 }
 
 function newLyricText() {
-  if (lyricView === "next") lyricPair.next = $("composer-lyrics-rich").value;
+  lyricPair.next = $("composer-lyrics-rich").value;
   return String(lyricPair.next || "").trim();
 }
 
-function setLyricView(view) {
-  lyricPair[lyricView] = $("composer-lyrics-rich").value;
-  if (lyricView === "source") lyricPair.sourceEdited = true;
-  paintLyricView(view === "source" ? "source" : "next");
+function paintComposerSource() {
+  const box = $("composer-source-box");
+  const view = $("composer-source-view");
+  const note = $("composer-source-note");
+  if (!box || !view) return;
+  const song = $("ref-song").value.trim();
+  const show = Boolean(lyricPair.source) || lyricPair.state === "loading" || lyricPair.state === "miss" || (song && song !== "原创");
+  box.classList.toggle("hidden", !show);
+  if (document.activeElement !== view) view.value = lyricPair.source || "";
+  if (note) note.textContent = sourceHint();
 }
 
-function paintLyricView(view) {
-  lyricView = view === "source" ? "source" : "next";
-  $("composer-lyrics-rich").value = lyricPair[lyricView] || "";
-  document.querySelectorAll("[data-lyric-view]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.lyricView === lyricView);
-  });
+function paintLyricView() {
+  lyricView = "next";
+  const field = $("composer-lyrics-rich");
+  if (field && document.activeElement !== field) field.value = lyricPair.next || "";
+  paintComposerSource();
   const hint = $("lyric-view-hint");
-  if (hint) hint.textContent = lyricView === "source" ? sourceHint() : "新词按曲风和原词重填。原词用来对照。";
+  if (hint) hint.textContent = "新词按完整一首来写，大约三到四分钟。原词在上面。";
+  updateLyricCount();
 }
 
 function sourceHint() {
@@ -1105,7 +1486,7 @@ function scheduleSourceLyrics() {
     lyricPair.source = "";
     lyricPair.note = "";
     lyricPair.state = song && song !== "原创" ? "loading" : "";
-    if (lyricView === "source") paintLyricView("source");
+    paintComposerSource();
   }
   clearTimeout(lyricLookupTimer);
   lyricLookupTimer = setTimeout(() => { loadComposerLyrics(); }, 400);
@@ -1127,7 +1508,7 @@ async function loadComposerLyrics() {
       lyricPair.source = "";
       lyricPair.note = "";
     }
-    if (lyricView === "source") paintLyricView("source");
+    paintComposerSource();
     return;
   }
   const seq = ++lyricLookupSeq;
@@ -1138,12 +1519,12 @@ async function loadComposerLyrics() {
     lyricPair.source = found.lyrics;
     lyricPair.state = found.lyrics ? "ready" : "miss";
     lyricPair.note = found.lyrics ? "原词来自网络搜索，用来对照。" : "没搜到这首歌的原词。";
-    paintLyricView(lyricPair.next ? lyricView : "source");
+    paintLyricView();
   } catch {
     if (seq !== lyricLookupSeq || composerLyricKey !== key) return;
     lyricPair.state = "miss";
     lyricPair.note = "原词搜索失败，请再试一次。";
-    if (lyricView === "source") paintLyricView("source");
+    paintComposerSource();
   }
 }
 
@@ -1154,8 +1535,7 @@ function rememberComposerLyrics(song, artist, lyrics) {
   lyricPair.source = lyrics;
   lyricPair.state = "ready";
   lyricPair.note = "原词来自网络搜索，用来对照。";
-  if (!lyricPair.next) paintLyricView("source");
-  else if (lyricView === "source") paintLyricView("source");
+  paintComposerSource();
 }
 
 function scheduleLyricDeskLyrics() {
@@ -1236,6 +1616,7 @@ function highlightTags(result) {
       selectedTags.add(tagText(btn));
     }
   }
+  persistComposerTags();
 }
 
 function tagsFromResult(result) {
@@ -1345,7 +1726,7 @@ function handoffToLyric() {
 function pushLyricToComposer() {
   const text = $("lyric-main-editor").value;
   lyricPair.next = text;
-  if (lyricView !== "source") $("composer-lyrics-rich").value = text;
+  $("composer-lyrics-rich").value = text;
   const title = $("lyric-title-input").value.trim();
   if (title) $("package-title").textContent = title;
 }
@@ -1695,7 +2076,7 @@ async function restyleWithSkill(id) {
     fillChat(pending, reply);
     lyricState.history.push({ role: "assistant", content: reply });
   } catch (error) {
-    refund(10);
+    refundUnlessSynced(error);
     fillChat(pending, error.message || "重构失败");
   } finally {
     busy = false;
@@ -1749,7 +2130,7 @@ async function sendLyricChat() {
     fillChat(pending, reply);
     lyricState.history.push({ role: "assistant", content: reply });
   } catch (error) {
-    refund(10);
+    refundUnlessSynced(error);
     fillChat(pending, error.message || "改词失败");
   } finally {
     busy = false;
@@ -1775,6 +2156,7 @@ function craftPayload(extra) {
     golden: lyricState.golden || "",
     seed: Date.now(),
     engine: settings.provider,
+    model: settings.model,
     api: settings.provider === "bailian" ? bailianApi() : undefined,
     ...extra,
   };
@@ -1786,9 +2168,22 @@ async function lyricPost(path, body) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const data = await response.json();
-  if (!response.ok || data.error) throw new Error(data.error || "作词接口失败");
+  const data = await response.json().catch(() => ({}));
+  const synced = Number.isFinite(Number(data.credits));
+  if (synced) applyServerCredits(data.credits);
+  if (!response.ok || data.error) {
+    const error = new Error(data.error || "作词接口失败");
+    error.status = response.status;
+    error.syncedCredits = synced;
+    if (/请先登录/.test(error.message)) requireAccount(error.message);
+    throw error;
+  }
   return data;
+}
+
+function refundUnlessSynced(error, amount = 10) {
+  if (error?.syncedCredits) return;
+  refund(amount);
 }
 
 function sungLines(text) {
@@ -2059,7 +2454,7 @@ async function expandSection() {
     lyricState.history.push({ role: "assistant", content: reply });
     toast(`已扩写${kind}`);
   } catch (error) {
-    refund(10);
+    refundUnlessSynced(error);
     fillChat(pending, error.message || "这段没扩开");
   } finally {
     busy = false;
@@ -2093,7 +2488,7 @@ async function expandSong() {
     }
     toast("已扩成整首");
   } catch (error) {
-    refund(10);
+    refundUnlessSynced(error);
     toast(error.message || "整首没写成");
   } finally {
     busy = false;
@@ -2379,58 +2774,187 @@ function fillChat(node, text, thinking) {
   node.appendChild(body);
 }
 
-function enginePayload() {
-  if (settings.provider === "bailian") {
-    return { provider: "bailian", engine: "bailian", apiBase: settings.apiBase, apiKey: settings.apiKey, model: settings.model };
+function isGeminiModelId(id) {
+  const key = String(id || "").trim();
+  if (!key) return false;
+  if (ENGINE_MODELS.gemini.some((item) => item.id === key)) return true;
+  return /^gemini[-_]/.test(key);
+}
+
+function isBailianModelId(id) {
+  const key = String(id || "").trim();
+  if (!key || isGeminiModelId(key)) return false;
+  return ENGINE_MODELS.bailian.some((item) => item.id === key) || /^[a-zA-Z0-9_./:-]{2,80}$/.test(key);
+}
+
+async function refreshEngineCatalog() {
+  try {
+    const data = await fetch("/api/engine").then((response) => response.json());
+    if (Array.isArray(data.gemini) && data.gemini.length) ENGINE_MODELS.gemini = data.gemini;
+    if (Array.isArray(data.bailian) && data.bailian.length) ENGINE_MODELS.bailian = data.bailian;
+    fillModelSelects();
+    reflectEngine();
+  } catch {
+    /* 用本地回退列表 */
   }
-  return { provider: "gemini", engine: "gemini" };
 }
 
-function bailianApi() {
-  return { base: settings.apiBase, model: settings.model, key: settings.apiKey };
+function modelOptionLabel(item) {
+  return item.hint ? `${item.label} · ${item.hint}` : item.label;
 }
 
-function openSettings() {
-  setProvider(settings.provider || "gemini");
-  $("bailian-base").value = settings.apiBase || "https://dashscope.aliyuncs.com/compatible-mode/v1";
-  $("bailian-model").value = settings.model || "qwen-plus";
-  $("bailian-key").value = settings.apiKey || "";
-  $("settings-note").textContent = "";
-  $("settings-modal").classList.remove("hidden");
+function currentModelLabel() {
+  const id = settings.model;
+  const hit = [...ENGINE_MODELS.gemini, ...ENGINE_MODELS.bailian].find((item) => item.id === id);
+  if (hit) return modelOptionLabel(hit);
+  if (settings.provider === "bailian") return id || "百炼";
+  return id || "Gemini";
 }
 
-function setProvider(provider) {
-  settings.provider = provider === "bailian" ? "bailian" : "gemini";
+function fillModelSelects() {
+  const groups = new Map();
+  for (const item of [...ENGINE_MODELS.gemini, ...ENGINE_MODELS.bailian]) {
+    const group = item.group || "其他";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(item);
+  }
+  const markup = [...groups.entries()].map(([group, items]) => (
+    `<optgroup label="${group}">${items.map((item) => `<option value="${item.id}">${modelOptionLabel(item)}</option>`).join("")}</optgroup>`
+  )).join("");
+  MODEL_SELECT_IDS.forEach((id) => {
+    const node = $(id);
+    if (!node) return;
+    node.innerHTML = markup;
+  });
+  syncModelSelects();
+}
+
+function syncModelSelects() {
+  const value = settings.model;
+  MODEL_SELECT_IDS.forEach((id) => {
+    const node = $(id);
+    if (!node) return;
+    if (![...node.options].some((option) => option.value === value)) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = value;
+      node.appendChild(option);
+    }
+    node.value = value;
+  });
+}
+
+function applyModelChoice(rawId, { persist = false } = {}) {
+  const id = String(rawId || "").trim();
+  if (!id) return;
+  if (isGeminiModelId(id)) {
+    settings.provider = "gemini";
+    settings.model = id;
+    settings.geminiModel = id;
+  } else {
+    settings.provider = "bailian";
+    settings.model = id;
+    settings.bailianModel = id;
+  }
+  paintProviderToggle();
+  syncModelSelects();
+  reflectEngine();
+  if (persist) localStorage.setItem("sunomaster-settings", JSON.stringify(settings));
+}
+
+function paintProviderToggle() {
   const gemini = settings.provider === "gemini";
   $("provider-gemini").className = `px-3 py-1 rounded-md ${gemini ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`;
   $("provider-bailian").className = `px-3 py-1 rounded-md ${gemini ? "text-slate-500" : "bg-white text-slate-900 shadow-sm"}`;
   $("bailian-fields").classList.toggle("hidden", gemini);
-  reflectEngine();
+}
+
+function enginePayload() {
+  if (settings.provider !== "bailian") {
+    return { provider: "gemini", engine: "gemini", model: settings.model || DEFAULT_GEMINI_MODEL };
+  }
+  if (!settings.apiKey) {
+    return { provider: "bailian", engine: "bailian", model: settings.model || DEFAULT_BAILIAN_MODEL };
+  }
+  return {
+    provider: "bailian",
+    engine: "bailian",
+    apiBase: settings.apiBase,
+    apiKey: settings.apiKey,
+    model: settings.model || DEFAULT_BAILIAN_MODEL,
+  };
+}
+
+function bailianApi() {
+  if (!settings.apiKey) return undefined;
+  return { base: settings.apiBase, model: settings.model || DEFAULT_BAILIAN_MODEL, key: settings.apiKey };
+}
+
+function openSettings() {
+  setProvider(settings.provider || "gemini");
+  const own = Boolean(settings.apiKey);
+  $("bailian-base").value = own ? settings.apiBase : "";
+  $("bailian-model").value = own && settings.customBailianModel ? settings.customBailianModel : "";
+  $("bailian-key").value = settings.apiKey || "";
+  $("settings-note").textContent = "";
+  syncModelSelects();
+  $("settings-modal").classList.remove("hidden");
+}
+
+function setProvider(provider) {
+  const next = provider === "bailian" ? "bailian" : "gemini";
+  if (next === "gemini") {
+    applyModelChoice(settings.geminiModel || DEFAULT_GEMINI_MODEL);
+  } else {
+    applyModelChoice(settings.bailianModel || DEFAULT_BAILIAN_MODEL);
+  }
 }
 
 function saveSettings() {
+  applyModelChoice($("settings-model")?.value || settings.model);
   if (settings.provider === "bailian") {
     settings.apiBase = $("bailian-base").value.trim();
-    settings.model = $("bailian-model").value.trim();
     settings.apiKey = $("bailian-key").value.trim();
-    if (!settings.apiBase || !settings.model || !settings.apiKey) {
-      $("settings-note").textContent = "百炼需要地址、模型和密钥。";
+    const customModel = $("bailian-model").value.trim();
+    settings.customBailianModel = customModel;
+    if (customModel) {
+      settings.model = customModel;
+      settings.bailianModel = customModel;
+    }
+    const custom = settings.apiBase || customModel || settings.apiKey;
+    if (custom && (!settings.apiBase || !settings.model || !settings.apiKey)) {
+      $("settings-note").textContent = "自己的密钥要同时填地址、模型和密钥。三个都留空就用服务器上的。";
       $("settings-note").className = "text-[11px] text-red-600";
       return;
     }
+  } else {
+    settings.apiBase = settings.apiBase || "https://dashscope.aliyuncs.com/compatible-mode/v1";
+    settings.apiKey = "";
+    settings.customBailianModel = "";
   }
   localStorage.setItem("sunomaster-settings", JSON.stringify(settings));
+  syncModelSelects();
   reflectEngine();
   $("settings-modal").classList.add("hidden");
-  toast(settings.provider === "gemini" ? "已使用服务器上的 Gemini" : "已改用阿里百炼");
+  toast(settings.provider === "gemini" ? `已使用 ${currentModelLabel()}` : (settings.apiKey ? "已改用你自己的百炼密钥" : `已改用服务器百炼 · ${currentModelLabel()}`));
 }
 
 async function testEngine() {
   $("settings-note").textContent = "测试中…";
   $("settings-note").className = "text-[11px] text-slate-500";
-  const payload = settings.provider === "bailian"
-    ? { provider: "bailian", apiBase: $("bailian-base").value.trim(), apiKey: $("bailian-key").value.trim(), model: $("bailian-model").value.trim() }
-    : { provider: "gemini" };
+  applyModelChoice($("settings-model")?.value || settings.model);
+  const ownKey = $("bailian-key").value.trim();
+  const customModel = $("bailian-model").value.trim();
+  const payload = settings.provider !== "bailian"
+    ? { provider: "gemini", model: settings.model || DEFAULT_GEMINI_MODEL }
+    : ownKey
+      ? {
+        provider: "bailian",
+        apiBase: $("bailian-base").value.trim(),
+        apiKey: ownKey,
+        model: customModel || settings.model || DEFAULT_BAILIAN_MODEL,
+      }
+      : { provider: "bailian", model: settings.model || DEFAULT_BAILIAN_MODEL };
   try {
     const response = await fetch("/api/ping", {
       method: "POST",
@@ -2456,7 +2980,8 @@ async function onKeyFile(event) {
   const key = fields.apiKey || fields.api_key || fields.apikey || "";
   if (base) $("bailian-base").value = /aliyuncs\.com/i.test(base) && !/compatible-mode/i.test(base) ? "https://dashscope.aliyuncs.com/compatible-mode/v1" : base;
   if (key) $("bailian-key").value = key;
-  if (!$("bailian-model").value.trim()) $("bailian-model").value = "qwen-plus";
+  if (!$("bailian-model").value.trim()) $("bailian-model").value = settings.bailianModel || DEFAULT_BAILIAN_MODEL;
+  applyModelChoice(settings.bailianModel || DEFAULT_BAILIAN_MODEL);
   $("settings-note").textContent = "已读入密钥文件，确认后保存。";
   $("settings-note").className = "text-[11px] text-emerald-700";
 }
@@ -2479,24 +3004,53 @@ function parseKeyFile(text) {
 }
 
 function loadSettings() {
+  const blank = {
+    provider: "gemini",
+    apiBase: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    model: DEFAULT_GEMINI_MODEL,
+    geminiModel: DEFAULT_GEMINI_MODEL,
+    bailianModel: DEFAULT_BAILIAN_MODEL,
+    customBailianModel: "",
+    apiKey: "",
+  };
   try {
     const saved = JSON.parse(localStorage.getItem("sunomaster-settings") || "{}");
+    const provider = saved.provider === "bailian" ? "bailian" : "gemini";
+    let model = String(saved.model || "").trim();
+    let geminiModel = String(saved.geminiModel || "").trim();
+    let bailianModel = String(saved.bailianModel || "").trim();
+    if (!isGeminiModelId(geminiModel)) {
+      geminiModel = isGeminiModelId(model) ? model : DEFAULT_GEMINI_MODEL;
+    }
+    if (!bailianModel) {
+      bailianModel = (!isGeminiModelId(model) && model) ? model : DEFAULT_BAILIAN_MODEL;
+    }
+    if (provider === "gemini") {
+      if (!isGeminiModelId(model)) model = geminiModel;
+    } else if (!model) {
+      model = bailianModel;
+    }
     return {
-      provider: saved.provider === "bailian" ? "bailian" : "gemini",
-      apiBase: saved.apiBase || "https://dashscope.aliyuncs.com/compatible-mode/v1",
-      model: saved.model || "qwen-plus",
+      provider,
+      apiBase: saved.apiBase || blank.apiBase,
+      model,
+      geminiModel,
+      bailianModel,
+      customBailianModel: String(saved.customBailianModel || "").trim(),
       apiKey: saved.apiKey || "",
     };
   } catch {
-    return { provider: "gemini", apiBase: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-plus", apiKey: "" };
+    return blank;
   }
 }
 
 function reflectEngine() {
-  const name = settings.provider === "bailian" ? "百炼" : "Gemini";
-  $("engine-label").textContent = name;
-  $("account-engine-label").textContent = name;
-  $("package-engine").textContent = settings.provider === "bailian" ? (settings.model || "百炼") : "Gemini 3.8 Flash";
+  const short = settings.provider === "bailian" ? "百炼" : "Gemini";
+  $("engine-label").textContent = short;
+  $("account-engine-label").textContent = short;
+  if ($("package-engine")) $("package-engine").textContent = currentModelLabel();
+  syncModelSelects();
+  paintProviderToggle();
 }
 
 function openSuno(style, lyrics) {
@@ -2504,6 +3058,1441 @@ function openSuno(style, lyrics) {
   $("suno-exclude-preview").textContent = $("exclude-text-content").value.trim() || "（还没有 Exclude）";
   $("suno-lyric-preview").textContent = lyrics || "（还没有歌词）";
   $("suno-modal").classList.remove("hidden");
+}
+
+const MAESTRO_PROMPTS = [
+  "最近哪首歌上升最快？",
+  "最近抖音有什么热歌？",
+  "按《告白气球》的感觉写一首，男声，国语",
+  "有哪些潜力歌还没进热歌前十？",
+  "做完这首要发行，还差什么？",
+  "做一首风格类似《晴天》的歌，女声",
+  "模仿方文山写一首关于夏天的词，女声",
+  "用林夕的笔法写一首粤语歌，主题是离别",
+];
+let maestroCommunity = [];
+let maestroPromptsAt = 0;
+
+function maestroKey() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function blankMaestroChat() {
+  return { id: maestroKey(), title: "新对话", updated: Date.now(), messages: [], brief: {}, askCount: 0 };
+}
+
+function loadMaestro() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("sunomaster-maestro") || "");
+    if (saved && Array.isArray(saved.chats) && saved.chats.length) {
+      const chats = saved.chats.slice(0, 40).map((chat) => ({
+        id: String(chat.id || maestroKey()),
+        title: String(chat.title || "新对话").slice(0, 24),
+        updated: Number(chat.updated) || Date.now(),
+        messages: Array.isArray(chat.messages) ? chat.messages.filter((item) => !item.pending).slice(-40).map((item) => (
+          item?.hum ? { ...item, hum: humNote(item.hum) } : item
+        )) : [],
+        brief: chat.brief && typeof chat.brief === "object" ? chat.brief : {},
+        askCount: Number(chat.askCount) || 0,
+        hum: humNote(chat.hum),
+        song: songNote(chat.song),
+      }));
+      const activeId = chats.some((chat) => chat.id === saved.activeId) ? saved.activeId : chats[0].id;
+      return { activeId, chats };
+    }
+  } catch { /* 旧记录读不出来就重新开 */ }
+  const chat = blankMaestroChat();
+  return { activeId: chat.id, chats: [chat] };
+}
+
+let maestro = loadMaestro();
+let maestroBusy = false;
+let maestroHum = null;
+let maestroSong = null;
+let maestroHumRole = "vocal";
+let maestroRecorder = null;
+let maestroRecordChunks = [];
+let maestroRecordTimer = 0;
+let maestroRecordStarted = 0;
+let maestroHumUrl = "";
+let maestroSongUrl = "";
+let maestroMicDiscard = false;
+const MAESTRO_HUM_LIMIT = 90;
+
+function activeMaestro() {
+  return maestro.chats.find((chat) => chat.id === maestro.activeId) || maestro.chats[0];
+}
+
+function saveMaestro() {
+  try {
+    const chats = maestro.chats.slice(0, 40).map((chat) => ({
+      ...chat,
+      hum: humNote(chat.hum),
+      song: songNote(chat.song),
+      messages: chat.messages.filter((item) => !item.pending).slice(-40).map((item) => {
+        const next = item?.hum ? { ...item, hum: humNote(item.hum) } : { ...item };
+        const thinking = String(next.thinking || "").trim().slice(0, 2000);
+        if (thinking) next.thinking = thinking;
+        else delete next.thinking;
+        delete next.started;
+        delete next.thinkKind;
+        return next;
+      }),
+    }));
+    localStorage.setItem("sunomaster-maestro", JSON.stringify({ activeId: maestro.activeId, chats }));
+  } catch { /* 隐私模式写不进去 */ }
+}
+
+function maestroGroup(ts) {
+  const day = new Date(ts).toDateString();
+  const today = new Date().toDateString();
+  const yesterday = new Date(Date.now() - 86400000).toDateString();
+  if (day === today) return "今天";
+  if (day === yesterday) return "昨天";
+  return "更早";
+}
+
+function looksLikeLyrics(text) {
+  return /[\r\n]/.test(text) || /^\s*\[/.test(text);
+}
+
+function isChartQuestion(text) {
+  return /榜|热歌|上升|潜力|排第|名次|发行/.test(text) && !/配词|写一首|做一首|曲风|笔法|写法/.test(text);
+}
+
+function textMakesDemo(text) {
+  return Boolean(maestroHum && text && !isChartQuestion(text) && (looksLikeLyrics(text) || humInstructionClient(text, "")));
+}
+
+function songLabel() {
+  if (!maestroSong) return "";
+  const title = String(maestroSong.title || "").trim();
+  return title ? `成品歌《${title}》` : "已上传成品歌";
+}
+
+function demoReady(text) {
+  const sheet = latestMaestroSheet(activeMaestro());
+  if (isChartQuestion(text)) return Boolean(maestroHum || maestroSong || sheet);
+  return Boolean(text || maestroHum || maestroSong || sheet);
+}
+
+function maestroPlanText(text) {
+  const refBit = songLabel();
+  const clock = maestroHum?.seconds ? humClock(maestroHum.seconds) : "";
+  const role = maestroHumRole === "band" ? "伴奏" : "人声";
+  const humBit = maestroHum ? `哼唱${clock ? ` ${clock}` : ""}，${role}旋律` : "";
+  if (/哼/.test(text) && !maestroHum) return "这句话要用哼唱。请用麦克风哼一段。成品歌不能代替哼唱，这次不会生成。";
+  if (refBit && humBit) return `${refBit}是整首成品，用来写提示词和新词。${humBit}是你哼的，会交给 Suno。点生成 demo。`;
+  if (refBit) {
+    if (looksLikeLyrics(text)) return `${refBit}。歌词用输入框里这一段，曲风按这首成品歌写。点生成 demo。`;
+    if (text && isChartQuestion(text)) return "这句是问榜，点发送。成品歌还在，出歌用生成 demo。";
+    if (text && !isChartQuestion(text)) return `${refBit}。这句会一起交给作词。点生成 demo，按整首写提示词和新词，再做成 cover。`;
+    return `${refBit}。点生成 demo，会按整首写提示词和新词，再交给 Suno 做 cover。原曲不会传过去。`;
+  }
+  const sheet = latestMaestroSheet(activeMaestro());
+  if (looksLikeLyrics(text)) return [humBit, "歌词用输入框里这一段"].filter(Boolean).join("。") + (maestroHum ? "。词是另贴的，生成前会让你选。" : "。点生成 demo。");
+  if (sheet && !asksRewrite(text)) {
+    const name = sheet.title ? `《${sheet.title}》` : "上面这份曲词";
+    return [humBit, `曲词用${name}`].filter(Boolean).join("。") + (lyricsFollowHum(sheet) || !maestroHum ? "。点生成 demo。" : "。词和哼唱不是一起配的，生成前会让你选。");
+  }
+  if (text && !isChartQuestion(text) && humInstructionClient(text, "")) {
+    return [humBit, "按这句写词再出歌"].filter(Boolean).join("。") + (maestroHum ? "。词会顺着这段哼唱写。直接点发送。" : "。点生成 demo。");
+  }
+  if (maestroHum && text) return `${humBit}。这句先发给全能大师，不直接出歌。`;
+  if (maestroHum) return `${humBit}。写一句要求，或点生成 demo。`;
+  if (text && isChartQuestion(text)) return "这句是问榜，点发送。";
+  if (text) return "点发送会先做成曲词。要出能听的歌，点生成 demo。";
+  return "麦克风哼一段，或上传一首成品歌。问榜用发送。出歌用生成 demo。";
+}
+
+function submitMaestroComposer() {
+  if (textMakesDemo($("maestro-input").value.trim())) sendMaestroDemo();
+  else sendMaestro();
+}
+
+function resizeMaestroInput() {
+  const input = $("maestro-input");
+  if (!input) return;
+  input.style.height = "auto";
+  input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+  const text = input.value.trim();
+  const makesDemo = textMakesDemo(text);
+  const button = $("maestro-send");
+  if (button) {
+    button.disabled = maestroBusy || !text;
+    button.textContent = makesDemo ? "生成" : "↑";
+    button.classList.toggle("is-go", makesDemo);
+    button.setAttribute("aria-label", makesDemo ? "按这句生成 demo" : "发送");
+  }
+  const demo = $("maestro-demo");
+  if (demo) demo.disabled = maestroBusy || maestroRecorder?.state === "recording" || !demoReady(text);
+  const plan = $("maestro-plan");
+  if (plan) plan.textContent = maestroPlanText(text);
+}
+
+function ownMaestroPrompts() {
+  const own = new Set();
+  for (const chat of maestro.chats) {
+    for (const message of chat.messages || []) {
+      if (message.role === "user") own.add(String(message.content || "").trim());
+    }
+  }
+  return own;
+}
+
+function renderMaestroPrompts() {
+  const box = $("maestro-prompts");
+  if (!box) return;
+  const own = ownMaestroPrompts();
+  const builtin = new Set(MAESTRO_PROMPTS);
+  const extra = maestroCommunity.filter((text) => text && !own.has(text) && !builtin.has(text)).slice(0, 4);
+  box.innerHTML = [...MAESTRO_PROMPTS, ...extra].map((text) => `<button type="button" data-maestro-prompt="${esc(text)}">${esc(text)}</button>`).join("");
+  $("maestro-prompt-note")?.classList.toggle("hidden", !extra.length);
+}
+
+function refreshMaestroPrompts() {
+  if (Date.now() - maestroPromptsAt < 20000) return;
+  maestroPromptsAt = Date.now();
+  fetch("/api/maestro/prompts")
+    .then((response) => response.json())
+    .then((data) => {
+      if (!Array.isArray(data?.community)) return;
+      maestroCommunity = data.community.map((text) => String(text || "").trim()).filter(Boolean).slice(0, 4);
+      if ($("maestro-prompts") && !$("maestro-prompts").classList.contains("hidden")) renderMaestroPrompts();
+    })
+    .catch(() => { maestroPromptsAt = 0; });
+}
+
+function renderMaestro() {
+  const chat = activeMaestro();
+  const list = $("maestro-history-list");
+  const groups = ["今天", "昨天", "更早"];
+  const rows = maestro.chats
+    .filter((item) => item.messages.some((message) => message.role === "user"))
+    .sort((a, b) => b.updated - a.updated);
+  list.innerHTML = groups.map((group) => {
+    const items = rows.filter((item) => maestroGroup(item.updated) === group);
+    if (!items.length) return "";
+    return `<div class="maestro-group">${group}</div>${items.map((item) => `<div class="maestro-chat-row${item.id === chat.id ? " is-on" : ""}">
+      <button type="button" class="maestro-chat" data-maestro-open-chat="${esc(item.id)}">${esc(item.title)}</button>
+      <button type="button" class="maestro-delete" data-maestro-delete-chat="${esc(item.id)}" aria-label="删除对话">×</button>
+    </div>`).join("")}`;
+  }).join("");
+  const thread = $("maestro-thread");
+  thread.innerHTML = chat.messages.map((message, index) => {
+    if (message.role === "user") {
+      const humLine = message.hum && !/哼唱/.test(message.content || "") ? humContextLine(message.hum) : "";
+      const text = [message.content, humLine].filter(Boolean).join("\n");
+      return `<div class="maestro-row user"><div class="maestro-user">${esc(text)}</div></div>`;
+    }
+    const choices = index === chat.messages.length - 1 ? maestroChoicesHtml(message) : "";
+    const body = message.pending && message.thinking ? "" : esc(message.content);
+    const clock = message.pending && !message.thinking ? `<span data-maestro-wait-clock></span>` : "";
+    return `<div class="maestro-row"><div class="maestro-assistant${message.pending ? " maestro-pending" : ""}">${maestroThinkHtml(message)}${body}${clock}</div>${choices}${maestroRhythmHtml(message, index)}${maestroPackageHtml(message, index)}${maestroDemoHtml(message, index)}${maestroSongsHtml(message, index)}</div>`;
+  }).join("");
+  const empty = !chat.messages.length;
+  $("maestro-empty").classList.toggle("hidden", !empty);
+  $("maestro-prompts").classList.toggle("hidden", !empty);
+  document.querySelectorAll(".maestro-hint").forEach((node) => node.classList.toggle("hidden", !empty));
+  if (empty) refreshMaestroPrompts();
+  document.querySelector(".maestro-main").classList.toggle("is-empty", empty);
+  $("maestro-top-title").textContent = empty ? "全能大师" : chat.title;
+  renderMaestroPrompts();
+  resizeMaestroInput();
+  const scroller = $("maestro-scroll");
+  if (!empty) scroller.scrollTop = scroller.scrollHeight;
+}
+
+function maestroThinkHtml(message) {
+  const text = String(message?.thinking || "").trim();
+  if (!text) return "";
+  const label = message.pending ? "正在想" : "思考";
+  return `<details class="maestro-think"${message.pending ? " open" : ""}><summary data-maestro-think-label>${label}</summary><pre data-maestro-think>${esc(text)}</pre></details>`;
+}
+
+let maestroClock = 0;
+
+function stopMaestroClock() {
+  if (maestroClock) clearInterval(maestroClock);
+  maestroClock = 0;
+}
+
+function paintMaestroClock() {
+  const pending = [...activeMaestro().messages].reverse().find((item) => item.pending);
+  if (!pending?.started) return;
+  const sec = Math.max(1, Math.round((Date.now() - pending.started) / 1000));
+  const label = document.querySelector("[data-maestro-think-label]");
+  if (label) label.textContent = `正在想 · ${sec} 秒`;
+  const clock = document.querySelector("[data-maestro-wait-clock]");
+  if (clock) clock.textContent = ` · ${sec} 秒`;
+}
+
+function startMaestroClock() {
+  stopMaestroClock();
+  paintMaestroClock();
+  maestroClock = setInterval(paintMaestroClock, 1000);
+}
+
+function appendMaestroTrace(pending, text, kind) {
+  const piece = String(text || "");
+  if (!piece) return;
+  const current = String(pending.thinking || "");
+  if (current.length > 8000) return;
+  if (kind === "note") {
+    if (current.split("\n").includes(piece)) return;
+    pending.thinking = current ? `${current.replace(/\s*$/, "")}\n${piece}` : piece;
+    pending.thinkKind = "note";
+  } else {
+    const gap = pending.thinkKind === "note" && current && !current.endsWith("\n") ? "\n" : "";
+    pending.thinking = `${current}${gap}${piece}`;
+    pending.thinkKind = "thought";
+  }
+  const node = document.querySelector("[data-maestro-think]");
+  if (node) {
+    node.textContent = pending.thinking;
+    const scroller = $("maestro-scroll");
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    return;
+  }
+  renderMaestro();
+}
+
+async function readMaestroStream(response, onEvent) {
+  const type = response.headers.get("content-type") || "";
+  if (!type.includes("text/event-stream")) {
+    const raw = await response.text();
+    if (raw.trim().startsWith("<")) throw new Error("服务刚才没接住，这句话已经放回输入框。");
+    let data = {};
+    try {
+      data = raw ? JSON.parse(raw) : {};
+    } catch {
+      throw new Error("服务刚才没接住，这句话已经放回输入框。");
+    }
+    if (!response.ok || data.error) throw new Error(data.error || "没答上来，请再试一次。");
+    return data;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let donePayload = null;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const chunks = buffer.split("\n\n");
+    buffer = chunks.pop() || "";
+    for (const chunk of chunks) {
+      let event = "message";
+      const dataLines = [];
+      for (const line of chunk.split("\n")) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+      }
+      if (!dataLines.length) continue;
+      let data = {};
+      try {
+        data = JSON.parse(dataLines.join("\n"));
+      } catch {
+        continue;
+      }
+      if (event === "error") {
+        const error = new Error(data.error || "没答上来");
+        error.credits = data.credits;
+        throw error;
+      }
+      if (event === "done") donePayload = data;
+      else if (onEvent) onEvent(event, data);
+    }
+  }
+  if (!donePayload) throw new Error("没答上来，请再试一次。");
+  return donePayload;
+}
+
+function toggleHumRole() {
+  maestroHumRole = maestroHumRole === "band" ? "vocal" : "band";
+  const button = $("maestro-hum-role");
+  if (!button) return;
+  const vocal = maestroHumRole === "vocal";
+  button.textContent = vocal ? "人声旋律" : "伴奏旋律";
+  button.classList.toggle("is-on", vocal);
+  button.setAttribute("aria-pressed", vocal ? "true" : "false");
+  if (maestroHum) writeHumRecord(maestroHum);
+  resizeMaestroInput();
+  renderMaestro();
+}
+
+function embedFromClip(clip) {
+  const embed = String(clip?.embed || "");
+  if (/^https:\/\/suno\.com\/embed\/[A-Za-z0-9_-]{8,80}$/.test(embed)) return embed;
+  const page = String(clip?.url || "").match(/suno\.com\/(?:song|embed)\/([A-Za-z0-9_-]{8,80})/);
+  if (page) return `https://suno.com/embed/${page[1]}`;
+  const id = String(clip?.id || "");
+  if (/^[A-Za-z0-9_-]{8,80}$/.test(id)) return `https://suno.com/embed/${id}`;
+  return "";
+}
+
+function directAudio(url) {
+  const value = String(url || "");
+  if (!/^https:\/\//.test(value)) return "";
+  if (/suno\.com\/(song|embed|create)\b/i.test(value)) return "";
+  if (/\/api\/forbidden\b|audiopipe\.suno\.ai/i.test(value)) return "";
+  if (/\.(mp3|m4a|wav|ogg|webm)(\?|$)/i.test(value)) return value;
+  return "";
+}
+
+function songPage(clip) {
+  const id = String(clip?.id || "");
+  return /^[A-Za-z0-9_-]{8,80}$/.test(id) ? `https://suno.com/song/${id}` : "";
+}
+
+function lyricFileOf(message) {
+  const file = message?.lyricFile;
+  if (file?.lyrics) return { title: file.title || "歌词", lyrics: file.lyrics };
+  if (message?.package?.lyrics && Array.isArray(message.demo) && message.demo.length) {
+    return { title: message.package.title || "歌词", lyrics: message.package.lyrics };
+  }
+  return null;
+}
+
+function maestroDemoHtml(message, index) {
+  const clips = Array.isArray(message?.demo) ? message.demo : [];
+  const blocks = clips.map((clip) => {
+    const embed = embedFromClip(clip);
+    const page = songPage(clip);
+    const frame = embed ? `<iframe class="maestro-demo-frame" src="${esc(embed)}" title="${esc(clip?.title || "试听 demo")}" allow="autoplay; encrypted-media; fullscreen"></iframe>` : "";
+    const link = page ? `<a class="maestro-demo-open" href="${esc(page)}" target="_blank" rel="noopener">在 Suno 打开</a>` : "";
+    const save = clip?.id ? `<button type="button" data-maestro-download="${esc(clip.id)}">下载</button>` : "";
+    if (!frame && !link && !save) return "";
+    return `<div class="maestro-demo-item">${frame}<div class="maestro-demo-actions">${link}${save}</div></div>`;
+  }).filter(Boolean);
+  const file = lyricFileOf(message);
+  const lyrics = file
+    ? `<div class="maestro-demo-actions"><button type="button" data-maestro-lyric-copy="${index}">复制歌词</button><button type="button" data-maestro-lyric-save="${index}">下载歌词.txt</button></div>`
+    : "";
+  if (!blocks.length && !lyrics) return "";
+  return `<div class="maestro-demo-card">${lyrics}${blocks.join("")}</div>`;
+}
+
+function maestroRhythmHtml(message, index) {
+  if (!message?.rhythm) return "";
+  return `<div class="maestro-choices"><button type="button" data-maestro-rhythm="hum" data-maestro-rhythm-at="${index}">根据哼唱重新配词</button><button type="button" data-maestro-rhythm="lyrics" data-maestro-rhythm-at="${index}">按词来</button></div>`;
+}
+
+function maestroChoicesHtml(message) {
+  const choices = Array.isArray(message.choices) ? message.choices.filter((item) => String(item || "").trim()).slice(0, 5) : [];
+  if (!choices.length || message.pending) return "";
+  return `<div class="maestro-choices">${choices.map((choice) => `<button type="button" data-maestro-choice="${esc(choice)}">${esc(choice)}</button>`).join("")}</div>`;
+}
+
+function maestroSongsHtml(message, index) {
+  const songs = message.songs || [];
+  if (!songs.length) return "";
+  const lanes = {
+    window: "几个平台一起新上",
+    potential: "潜力真歌",
+    tail: "升幅大，名次仍靠后",
+    rising: "名次靠前的上升",
+    new: "新上榜",
+    hot: "抖音热歌",
+    mix: "各平台热歌",
+    theme: "挑战话题",
+  };
+  const lane = songs.every((song) => song.lane && song.lane === songs[0].lane) ? songs[0].lane : "";
+  const theme = songs.every((song) => isThemeSong(song));
+  const hot = songs.every((song) => song.chartName === "抖音热歌榜");
+  const label = lanes[lane] || (theme ? "挑战话题" : hot ? "抖音热歌" : "");
+  return `<div class="maestro-songs">${label ? `<div class="maestro-song-label">${label}</div>` : ""}${songs.map((song, songIndex) => {
+    const who = isThemeSong(song) ? songCredit(song) : creditedArtist(song);
+    const why = (song.reasons || []).filter(Boolean).join("、");
+    const meta = [who, why, song.platformLabel, song.chartName, song.rank ? `第 ${song.rank} 名` : "", song.maxDelta ? `升 ${song.maxDelta} 位` : ""].filter(Boolean).join(" · ");
+    const listen = song.sourceUrl ? `<button type="button" class="ghost" data-maestro-listen="${index}:${songIndex}">试听</button>` : "";
+    const action = isThemeSong(song) ? "按这个话题做" : "按这首做";
+    return `<div class="maestro-song"><div><b>${esc(song.songName)}</b><span>${esc(meta)}</span></div><div class="maestro-song-actions">${listen}<button type="button" data-maestro-make="${index}:${songIndex}">${action}</button></div></div>`;
+  }).join("")}</div>`;
+}
+
+function maestroPackageHtml(message, index) {
+  const packed = message.package;
+  if (!packed) return "";
+  return `<div class="maestro-sheet">
+    <h3>${esc(packed.title || "未命名")}</h3>
+    <div class="maestro-label">STYLE</div>
+    <pre>${esc(packed.style || "")}</pre>
+    <div class="maestro-label">LYRICS</div>
+    <pre>${esc(packed.lyrics || "")}</pre>
+    ${packed.notes ? `<p class="maestro-notes">${esc(packed.notes)}</p>` : ""}
+    <div class="maestro-actions">
+      <button type="button" class="is-next" data-maestro-demo="${index}">${maestroHum ? (maestroHumRole === "band" ? "让伴奏跟着这段哼唱" : "让人声跟着这段哼唱") : "用这份生成 demo"}</button>
+      <button type="button" data-maestro-copy="${index}:style">复制 Style</button>
+      <button type="button" data-maestro-copy="${index}:lyrics">复制歌词</button>
+      <button type="button" class="ghost" data-maestro-open="composer:${index}">带到作曲大师</button>
+      <button type="button" class="ghost" data-maestro-open="lyric:${index}">带到作词大师</button>
+      <button type="button" class="ghost" data-maestro-open="suno:${index}">在 Suno 打开</button>
+    </div>
+  </div>`;
+}
+
+function newMaestroChat() {
+  if (maestroBusy) return;
+  const current = activeMaestro();
+  if (!current.messages.length) {
+    $("maestro-input").focus();
+    return;
+  }
+  const chat = blankMaestroChat();
+  maestro.chats.unshift(chat);
+  maestro.activeId = chat.id;
+  saveMaestro();
+  $("maestro-history").classList.remove("is-open");
+  showChatHum();
+  $("maestro-input").focus();
+}
+
+function onMaestroHistory(event) {
+  const remove = event.target.closest("[data-maestro-delete-chat]");
+  if (remove) {
+    event.stopPropagation();
+    const id = remove.dataset.maestroDeleteChat;
+    writeHumBlob(id, null);
+    maestro.chats = maestro.chats.filter((chat) => chat.id !== id);
+    if (!maestro.chats.length) maestro.chats.push(blankMaestroChat());
+    if (!maestro.chats.some((chat) => chat.id === maestro.activeId)) maestro.activeId = maestro.chats[0].id;
+    saveMaestro();
+    $("maestro-history").classList.remove("is-open");
+    showChatHum();
+    return;
+  }
+  const open = event.target.closest("[data-maestro-open-chat]");
+  if (!open || maestroBusy) return;
+  maestro.activeId = open.dataset.maestroOpenChat;
+  saveMaestro();
+  $("maestro-history").classList.remove("is-open");
+  showChatHum();
+}
+
+function downloadLyricFile(file) {
+  const text = String(file?.lyrics || "").trim();
+  if (!text) return;
+  const title = String(file.title || "歌词").replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) || "歌词";
+  const blob = new Blob([`\uFEFF${text}\n`], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${title}.txt`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function copyMaestroText(text) {
+  const value = String(text || "").trim();
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = value;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+  toast("已复制");
+}
+
+function openMaestroPackage(packed, where) {
+  showPackage({
+    title: packed.title,
+    style: packed.style,
+    exclude: packed.exclude,
+    simple: packed.simple,
+    lyrics: packed.lyrics,
+    notes: packed.notes,
+  });
+  if (packed.referenceSong) $("ref-song").value = packed.referenceSong;
+  if (packed.referenceArtist) $("ref-artist").value = packed.referenceArtist;
+  if (where === "lyric") {
+    handoffToLyric();
+    return;
+  }
+  if (where === "suno") {
+    openSuno(packed.style, packed.lyrics);
+    return;
+  }
+  switchWorkspace("composer");
+  toast("曲和词已经放进作曲大师");
+}
+
+function maestroAudioUrl(url) {
+  return /\.(mp3|m4a|aac)(\?|$)/i.test(url || "") || /douyinstatic\.com/i.test(url || "");
+}
+
+function playMaestroSong(song, button) {
+  const url = String(song?.sourceUrl || "");
+  if (!url) return;
+  if (!maestroAudioUrl(url)) {
+    window.open(url, "_blank", "noopener");
+    return;
+  }
+  const playing = button.classList.contains("is-on");
+  stopAllAuditions();
+  if (playing) return;
+  referenceAudio = new Audio(url);
+  referenceAudio.onended = () => stopAllAuditions();
+  button.classList.add("is-on");
+  button.textContent = "暂停";
+  $("player-track-name").textContent = [song.songName, creditedArtist(song)].filter(Boolean).join(" · ") || "试听";
+  $("global-player-bar").classList.remove("translate-y-full");
+  document.body.classList.add("player-open");
+  referenceAudio.play().catch(() => {
+    stopAllAuditions();
+    window.open(url, "_blank", "noopener");
+  });
+}
+
+async function downloadMaestroClip(button) {
+  const id = button?.dataset?.maestroDownload || "";
+  if (!id || button.dataset.busy === "1") return;
+  button.dataset.busy = "1";
+  const confirm = button.dataset.confirm === "1";
+  button.textContent = confirm ? "正在下载" : "下载";
+  try {
+    const response = await fetch("/api/maestro/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, confirm }),
+    });
+    const data = await response.json();
+    if (!response.ok || data.error) throw new Error(data.error || "下载没有完成");
+    if (data.needsCredit) {
+      button.dataset.confirm = "1";
+      button.textContent = "确认下载，用一次额度";
+      return;
+    }
+    if (!data.url) throw new Error("下载没有完成");
+    const link = document.createElement("a");
+    link.href = data.url;
+    link.download = data.name || "demo.mp3";
+    link.target = "_blank";
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    button.textContent = "下载";
+  } catch (error) {
+    button.textContent = "下载";
+    toast(error.message || "下载没有完成");
+  } finally {
+    button.dataset.busy = "";
+  }
+}
+
+function onMaestroThread(event) {
+  const lyricCopy = event.target.closest("[data-maestro-lyric-copy]");
+  if (lyricCopy) {
+    const file = lyricFileOf(activeMaestro().messages[Number(lyricCopy.dataset.maestroLyricCopy)]);
+    if (file) copyMaestroText(file.lyrics);
+    return;
+  }
+  const lyricSave = event.target.closest("[data-maestro-lyric-save]");
+  if (lyricSave) {
+    const file = lyricFileOf(activeMaestro().messages[Number(lyricSave.dataset.maestroLyricSave)]);
+    if (file) downloadLyricFile(file);
+    return;
+  }
+  const download = event.target.closest("[data-maestro-download]");
+  if (download) {
+    downloadMaestroClip(download);
+    return;
+  }
+  const rhythmBtn = event.target.closest("[data-maestro-rhythm]");
+  if (rhythmBtn) {
+    const saved = activeMaestro().messages[Number(rhythmBtn.dataset.maestroRhythmAt)]?.rhythm;
+    if (!saved || maestroBusy) return;
+    const choice = rhythmBtn.dataset.maestroRhythm === "hum" ? "hum" : "lyrics";
+    sendMaestroDemo({
+      rhythm: choice,
+      preferSheet: choice === "lyrics" ? Boolean(saved.preferSheet) : false,
+      sheet: saved.sheet,
+      idea: choice === "hum" ? (saved.idea || "") : "",
+      lyrics: choice === "hum" ? "" : (saved.lyrics || ""),
+    });
+    return;
+  }
+  const listen = event.target.closest("[data-maestro-listen]");
+  if (listen) {
+    const [messageIndex, songIndex] = listen.dataset.maestroListen.split(":").map(Number);
+    const song = activeMaestro().messages[messageIndex]?.songs?.[songIndex];
+    if (song) playMaestroSong(song, listen);
+    return;
+  }
+  const choice = event.target.closest("[data-maestro-choice]");
+  if (choice) {
+    if (maestroBusy) return;
+    $("maestro-input").value = choice.dataset.maestroChoice || "";
+    resizeMaestroInput();
+    sendMaestro();
+    return;
+  }
+  const make = event.target.closest("[data-maestro-make]");
+  if (make) {
+    const [messageIndex, songIndex] = make.dataset.maestroMake.split(":").map(Number);
+    const song = activeMaestro().messages[messageIndex]?.songs?.[songIndex];
+    if (!song || maestroBusy) return;
+    if (isThemeSong(song)) {
+      $("maestro-input").value = `按话题「${song.songName}」做一首`;
+    } else {
+      const artist = creditedArtist(song) ? `，歌手是${creditedArtist(song)}` : "";
+      $("maestro-input").value = `按《${song.songName}》的风格做一首${artist}`;
+    }
+    resizeMaestroInput();
+    sendMaestro();
+    return;
+  }
+  const copy = event.target.closest("[data-maestro-copy]");
+  if (copy) {
+    const [messageIndex, field] = copy.dataset.maestroCopy.split(":");
+    const packed = activeMaestro().messages[Number(messageIndex)]?.package;
+    if (packed) copyMaestroText(field === "lyrics" ? packed.lyrics : packed.style);
+    return;
+  }
+  const useSheet = event.target.closest("[data-maestro-demo]");
+  if (useSheet) {
+    const packed = activeMaestro().messages[Number(useSheet.dataset.maestroDemo)]?.package;
+    if (!packed || maestroBusy) return;
+    sendMaestroDemo({
+      preferSheet: true,
+      sheet: { title: packed.title || "", style: packed.style || "", lyrics: packed.lyrics || "", forHum: Number(packed.forHum) || 0 },
+    });
+    return;
+  }
+  const open = event.target.closest("[data-maestro-open]");
+  if (!open) return;
+  const [where, messageIndex] = open.dataset.maestroOpen.split(":");
+  const packed = activeMaestro().messages[Number(messageIndex)]?.package;
+  if (packed) openMaestroPackage(packed, where);
+}
+
+function humClock(seconds) {
+  const value = Math.max(0, Math.min(MAESTRO_HUM_LIMIT, seconds));
+  return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+}
+
+function paintMaestroHum() {
+  const mic = $("maestro-mic");
+  const preview = $("maestro-hum-preview");
+  const songPreview = $("maestro-song-preview");
+  const recording = maestroRecorder?.state === "recording";
+  if (mic) {
+    mic.classList.toggle("is-live", recording);
+    mic.classList.toggle("is-on", !recording && Boolean(maestroHum));
+    mic.textContent = recording
+      ? `录音中 ${humClock(Math.floor((Date.now() - maestroRecordStarted) / 1000))} · 再点结束`
+      : (maestroHum ? "已哼一段" : "麦克风哼唱");
+  }
+  const songLabelNode = $("maestro-song-label");
+  const songText = songLabelNode?.querySelector("span");
+  if (songLabelNode) songLabelNode.classList.toggle("is-on", Boolean(maestroSong));
+  if (songText) songText.textContent = maestroSong ? (maestroSong.title || maestroSong.name || "成品歌") : "上传成品歌";
+  if (preview) {
+    preview.classList.toggle("hidden", !maestroHumUrl);
+    if (maestroHumUrl && preview.src !== maestroHumUrl) preview.src = maestroHumUrl;
+  }
+  if (songPreview) {
+    songPreview.classList.toggle("hidden", !maestroSongUrl);
+    if (maestroSongUrl && songPreview.src !== maestroSongUrl) songPreview.src = maestroSongUrl;
+  }
+  $("maestro-hum-clear")?.classList.toggle("hidden", !maestroHum && !recording);
+  $("maestro-song-clear")?.classList.toggle("hidden", !maestroSong);
+  resizeMaestroInput();
+}
+
+function releaseMaestroHumUrl() {
+  if (!maestroHumUrl) return;
+  URL.revokeObjectURL(maestroHumUrl);
+  maestroHumUrl = "";
+  const preview = $("maestro-hum-preview");
+  if (preview) preview.removeAttribute("src");
+}
+
+function releaseMaestroSongUrl() {
+  if (!maestroSongUrl) return;
+  URL.revokeObjectURL(maestroSongUrl);
+  maestroSongUrl = "";
+  const preview = $("maestro-song-preview");
+  if (preview) preview.removeAttribute("src");
+}
+
+function songNote(record) {
+  if (!record || typeof record !== "object") return null;
+  const name = String(record.name || "").trim();
+  const title = String(record.title || "").trim();
+  if (!name && !title) return null;
+  return {
+    name: (name || title || "歌曲").slice(0, 80),
+    mime: String(record.mime || "audio/mpeg").split(";")[0].slice(0, 80),
+    title: title.slice(0, 80),
+    artist: String(record.artist || "").trim().slice(0, 80),
+    seconds: Math.round(Number(record.seconds) || 0),
+  };
+}
+
+function humStore() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("sunomaster-hum", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("hum");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function humNote(record, role) {
+  if (!record || typeof record !== "object") return null;
+  const name = String(record.name || "").trim();
+  const seconds = Math.round(Number(record.seconds) || 0);
+  if (!name && !seconds) return null;
+  const picked = role || record.role;
+  return {
+    name: (name || "哼唱.webm").slice(0, 80),
+    mime: String(record.mime || "audio/webm").split(";")[0].slice(0, 80),
+    source: record.source === "file" ? "file" : "mic",
+    seconds,
+    role: picked === "band" ? "band" : "vocal",
+    ...(Math.round(Number(record.addedAt) || 0) ? { addedAt: Math.round(Number(record.addedAt)) } : {}),
+  };
+}
+
+function humContextLine(hum) {
+  const note = humNote(hum);
+  if (!note) return "";
+  const clock = note.seconds ? humClock(note.seconds) : "";
+  const role = note.role === "band" ? "伴奏旋律" : "人声旋律";
+  return [clock && `哼唱 ${clock}`, role].filter(Boolean).join("，");
+}
+
+function readHumBlob(db, key) {
+  return new Promise((resolve) => {
+    const request = db.transaction("hum", "readonly").objectStore("hum").get(key);
+    request.onsuccess = () => resolve(request.result || null);
+    request.onerror = () => resolve(null);
+  });
+}
+
+function writeHumBlob(key, record) {
+  if (!key) return;
+  humStore().then((db) => {
+    const tx = db.transaction("hum", "readwrite");
+    const store = tx.objectStore("hum");
+    if (record?.data) store.put({
+      name: record.name || "哼唱.webm",
+      mime: record.mime || "audio/webm",
+      data: record.data,
+      source: record.source === "file" ? "file" : "mic",
+      seconds: Math.round(Number(record.seconds) || 0),
+      role: record.role === "band" ? "band" : "vocal",
+      addedAt: Math.round(Number(record.addedAt) || 0),
+    }, key);
+    else store.delete(key);
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => db.close();
+  }).catch(() => {});
+}
+
+function pinHumToChat() {
+  const chat = activeMaestro();
+  if (!maestroHum?.data) {
+    chat.hum = null;
+    writeHumBlob(chat.id, null);
+    writeHumBlob("current", null);
+    return null;
+  }
+  const note = humNote(maestroHum, maestroHumRole);
+  chat.hum = note;
+  writeHumBlob(chat.id, { ...maestroHum, role: note.role });
+  writeHumBlob("current", null);
+  return note;
+}
+
+function writeSongBlob(chatId, record) {
+  if (!chatId) return;
+  humStore().then((db) => {
+    const tx = db.transaction("hum", "readwrite");
+    const store = tx.objectStore("hum");
+    const key = `song:${chatId}`;
+    if (record?.data) store.put({
+      name: record.name || "歌曲",
+      mime: record.mime || "audio/mpeg",
+      data: record.data,
+      title: record.title || "",
+      artist: record.artist || "",
+      seconds: Math.round(Number(record.seconds) || 0),
+    }, key);
+    else store.delete(key);
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => db.close();
+  }).catch(() => {});
+}
+
+function writeSongRecord() {
+  const chat = activeMaestro();
+  if (!maestroSong?.data) {
+    chat.song = null;
+    writeSongBlob(chat.id, null);
+  } else {
+    chat.song = songNote(maestroSong);
+    writeSongBlob(chat.id, maestroSong);
+  }
+  saveMaestro();
+}
+
+function writeHumRecord() {
+  pinHumToChat();
+  saveMaestro();
+}
+
+function applyStoredHum(record) {
+  if (!record?.data) return;
+  try {
+    releaseMaestroHumUrl();
+    maestroHum = {
+      name: record.name || "哼唱.webm",
+      mime: record.mime || "audio/webm",
+      data: record.data,
+      source: record.source || "mic",
+      seconds: Number(record.seconds) || 0,
+      addedAt: Number(record.addedAt) || Date.now(),
+    };
+    maestroHumRole = record.role === "band" ? "band" : "vocal";
+    const binary = atob(record.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    maestroHumUrl = URL.createObjectURL(new Blob([bytes], { type: maestroHum.mime }));
+    const button = $("maestro-hum-role");
+    if (button) {
+      const vocal = maestroHumRole !== "band";
+      button.textContent = vocal ? "人声旋律" : "伴奏旋律";
+      button.classList.toggle("is-on", vocal);
+      button.setAttribute("aria-pressed", vocal ? "true" : "false");
+    }
+    activeMaestro().hum = humNote(maestroHum, maestroHumRole);
+    if (!record.addedAt) writeHumRecord();
+    paintMaestroHum();
+    resizeMaestroInput();
+    renderMaestro();
+  } catch { /* 这段音频读不出来就当没有 */ }
+}
+
+function audioUrlFromRecord(record) {
+  const binary = atob(record.data);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return URL.createObjectURL(new Blob([bytes], { type: record.mime || "audio/mpeg" }));
+}
+
+function applyStoredSong(record) {
+  if (!record?.data) return;
+  try {
+    releaseMaestroSongUrl();
+    maestroSong = {
+      name: record.name || "歌曲",
+      mime: record.mime || "audio/mpeg",
+      data: record.data,
+      title: record.title || "",
+      artist: record.artist || "",
+      seconds: Number(record.seconds) || 0,
+    };
+    maestroSongUrl = audioUrlFromRecord(maestroSong);
+    activeMaestro().song = songNote(maestroSong);
+    paintMaestroHum();
+    resizeMaestroInput();
+    renderMaestro();
+  } catch { /* 这首读不出来就当没有 */ }
+}
+
+function showChatHum() {
+  const chatId = activeMaestro().id;
+  releaseMaestroHumUrl();
+  releaseMaestroSongUrl();
+  maestroHum = null;
+  maestroSong = null;
+  paintMaestroHum();
+  resizeMaestroInput();
+  renderMaestro();
+  humStore().then(async (db) => {
+    let record = await readHumBlob(db, chatId);
+    if (!record?.data && !maestro.chats.some((chat) => chat.hum)) {
+      const legacy = await readHumBlob(db, "current");
+      if (legacy?.data) {
+        record = legacy;
+        writeHumBlob(chatId, legacy);
+        writeHumBlob("current", null);
+      }
+    }
+    const song = await readHumBlob(db, `song:${chatId}`);
+    db.close();
+    if (activeMaestro().id !== chatId) return;
+    if (record?.data) applyStoredHum(record);
+    if (song?.data) applyStoredSong(song);
+    saveMaestro();
+  }).catch(() => {});
+}
+
+function clearMaestroHum() {
+  if (maestroRecorder?.state === "recording") {
+    maestroMicDiscard = true;
+    window.clearInterval(maestroRecordTimer);
+    maestroRecorder.stop();
+    return;
+  }
+  maestroHum = null;
+  writeHumRecord(null);
+  releaseMaestroHumUrl();
+  paintMaestroHum();
+  renderMaestro();
+}
+
+function clearMaestroSong() {
+  maestroSong = null;
+  writeSongRecord();
+  const input = $("maestro-song");
+  if (input) input.value = "";
+  releaseMaestroSongUrl();
+  paintMaestroHum();
+  renderMaestro();
+}
+
+function applyMaestroHum(blob, name, source, seconds = 0) {
+  if (blob.size > 8 * 1024 * 1024) {
+    toast("哼唱不超过 8MB");
+    paintMaestroHum();
+    return;
+  }
+  if (blob.size < 800) {
+    toast("哼得太短了，再录一段");
+    paintMaestroHum();
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const raw = String(reader.result || "");
+    const data = raw.slice(raw.indexOf(",") + 1);
+    const mime = String(blob.type || "audio/webm").split(";")[0] || "audio/webm";
+    maestroHum = { name, mime, data, source, seconds: Math.round(Number(seconds) || 0), addedAt: Date.now() };
+    writeHumRecord(maestroHum);
+    releaseMaestroHumUrl();
+    maestroHumUrl = URL.createObjectURL(blob);
+    const input = $("maestro-hum");
+    if (source === "mic" && input) input.value = "";
+    const preview = $("maestro-hum-preview");
+    if (preview) {
+      const remember = () => {
+        if (maestroHum && Number.isFinite(preview.duration) && preview.duration > 1) {
+          maestroHum.seconds = Math.round(preview.duration);
+          writeHumRecord(maestroHum);
+        }
+      };
+      preview.addEventListener("loadedmetadata", remember, { once: true });
+    }
+    paintMaestroHum();
+    renderMaestro();
+  };
+  reader.readAsDataURL(blob);
+}
+
+async function onMaestroSong() {
+  const input = $("maestro-song");
+  const file = input?.files?.[0];
+  if (!file) return;
+  if (file.size > 18 * 1024 * 1024) {
+    toast("歌曲请小于 18MB");
+    input.value = "";
+    return;
+  }
+  if (settings.provider === "bailian") {
+    toast("听歌曲用 Gemini。提示词按 Gemini，歌词仍可用百炼。");
+  }
+  try {
+    const tags = await readTrackTags(file);
+    const audio = await readAudioFile(file);
+    releaseMaestroSongUrl();
+    maestroSong = {
+      name: (file.name || "歌曲").slice(0, 80),
+      mime: audio.mimeType,
+      data: audio.data,
+      title: tags.title || "",
+      artist: tags.artist || "",
+      seconds: 0,
+    };
+    writeSongRecord();
+    maestroSongUrl = URL.createObjectURL(file);
+    const preview = $("maestro-song-preview");
+    if (preview) {
+      const song = maestroSong;
+      preview.addEventListener("loadedmetadata", () => {
+        if (maestroSong === song && Number.isFinite(preview.duration) && preview.duration > 1) {
+          song.seconds = Math.round(preview.duration);
+          writeSongRecord();
+        }
+      }, { once: true });
+    }
+    paintMaestroHum();
+    renderMaestro();
+    const title = tags.title ? `《${tags.title}》` : "这首成品歌";
+    toast(`已放上${title}。会按整首写提示词和新词，再做成 cover。原曲不会传给 Suno。`);
+  } catch (error) {
+    toast(error.message || "读不了这首歌");
+  } finally {
+    if (input) input.value = "";
+  }
+}
+
+async function toggleMaestroMic() {
+  if (maestroRecorder?.state === "recording") {
+    maestroRecorder.stop();
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+    toast("这个浏览器用不了麦克风");
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch {
+    toast("没有拿到麦克风。允许浏览器使用麦克风后再哼。");
+    return;
+  }
+  const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((type) => MediaRecorder.isTypeSupported(type)) || "";
+  let recorder;
+  try {
+    recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  } catch {
+    stream.getTracks().forEach((track) => track.stop());
+    toast("这个浏览器录不了这段哼唱");
+    return;
+  }
+  maestroRecordChunks = [];
+  maestroMicDiscard = false;
+  recorder.ondataavailable = (event) => {
+    if (event.data?.size) maestroRecordChunks.push(event.data);
+  };
+  recorder.onstop = () => {
+    stream.getTracks().forEach((track) => track.stop());
+    window.clearInterval(maestroRecordTimer);
+    const chunks = maestroRecordChunks;
+    const type = recorder.mimeType || mime || "audio/webm";
+    maestroRecordChunks = [];
+    maestroRecorder = null;
+    if (maestroMicDiscard) {
+      maestroMicDiscard = false;
+      paintMaestroHum();
+      return;
+    }
+    const ext = type.includes("mp4") ? "m4a" : "webm";
+    const seconds = Math.max(1, Math.round((Date.now() - maestroRecordStarted) / 1000));
+    applyMaestroHum(new Blob(chunks, { type }), `哼唱.${ext}`, "mic", seconds);
+  };
+  try {
+    recorder.start();
+  } catch {
+    stream.getTracks().forEach((track) => track.stop());
+    toast("麦克风没有开始录");
+    return;
+  }
+  maestroRecorder = recorder;
+  maestroRecordStarted = Date.now();
+  paintMaestroHum();
+  maestroRecordTimer = window.setInterval(() => {
+    const seconds = Math.floor((Date.now() - maestroRecordStarted) / 1000);
+    paintMaestroHum();
+    if (seconds >= MAESTRO_HUM_LIMIT && maestroRecorder?.state === "recording") maestroRecorder.stop();
+  }, 250);
+}
+
+function takeMaestroCredits(data) {
+  const credits = Number(data?.credits);
+  if (Number.isFinite(credits)) applyServerCredits(credits);
+}
+
+function showMaestroBilling(error) {
+  const message = String(error?.message || "");
+  if (/请先登录/.test(message)) requireAccount(message);
+  else if (/积分不足/.test(message)) {
+    toast(message);
+    openAccount();
+  }
+}
+
+async function readApi(response) {
+  const text = await response.text();
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.startsWith("<")) {
+    if (response.status === 413) throw new Error("文件太大了，请换短一点的");
+    if (response.status === 401) throw new Error("请先登录，并在账号页绑定 Suno");
+    throw new Error("生成没有完成，请再试一次");
+  }
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    throw new Error("生成没有完成，请再试一次");
+  }
+}
+
+function humInstructionClient(idea, lyrics) {
+  return /配词|配一段歌词|随便配|你来写|写一段词|写一首|做一首|做成|作词人|词人|笔法|写法|曲风|《/.test(`${idea || ""} ${lyrics || ""}`);
+}
+
+function asksRewrite(text) {
+  return /重写|再写|换词|另写|重新写/.test(String(text || ""));
+}
+
+function lyricsFollowHum(sheet) {
+  return Boolean(maestroHum?.addedAt) && Number(sheet?.forHum) === Number(maestroHum.addedAt);
+}
+
+function rhythmMismatch(sheet, pasted) {
+  if (!maestroHum?.data) return false;
+  if (pasted) return true;
+  if (!(sheet?.style && sheet?.lyrics)) return false;
+  return !lyricsFollowHum(sheet);
+}
+
+function latestMaestroSheet(chat) {
+  const messages = Array.isArray(chat?.messages) ? chat.messages : [];
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const packed = messages[index]?.package;
+    if (packed?.style && packed?.lyrics) {
+      return { title: packed.title || "", style: packed.style, lyrics: packed.lyrics, forHum: Number(packed.forHum) || 0 };
+    }
+  }
+  return null;
+}
+
+async function sendMaestroDemo(options = {}) {
+  if (!ensureAccount("请先登录，并在账号页绑定 Suno。生成 demo 需要登录账号。")) return;
+  const rhythm = options.rhythm === "hum" || options.rhythm === "lyrics" ? options.rhythm : "";
+  const preferSheet = Boolean(options.preferSheet);
+  let text = rhythm || preferSheet ? "" : $("maestro-input").value.trim();
+  if (isChartQuestion(text)) text = "";
+  const pasted = rhythm === "lyrics" ? Boolean(options.lyrics) : looksLikeLyrics(text);
+  const idea = rhythm === "hum" ? String(options.idea || "") : (pasted ? "" : text);
+  const lyrics = rhythm === "hum" ? "" : (rhythm === "lyrics" ? String(options.lyrics || "") : (pasted ? text : ""));
+  if (maestroRecorder?.state === "recording") {
+    toast("先点一次麦克风，结束这段哼唱");
+    return;
+  }
+  const chat = activeMaestro();
+  const typed = rhythm || preferSheet ? "" : $("maestro-input").value.trim();
+  const useReference = Boolean(maestroSong?.data) && !preferSheet && rhythm !== "hum";
+  if (/哼/.test(typed) && !maestroHum) {
+    toast("这句话要用哼唱。请用麦克风哼一段。成品歌不能代替哼唱。");
+    return;
+  }
+  const sheet = options.sheet || latestMaestroSheet(chat);
+  const rewrite = asksRewrite(typed);
+  if (!useReference && !rhythm && !rewrite && rhythmMismatch(sheet, pasted)) {
+    chat.messages.push({
+      role: "assistant",
+      content: "词和这段哼唱的节奏对不上。",
+      rhythm: {
+        idea: pasted ? "" : text,
+        lyrics: pasted ? text : "",
+        sheet,
+        preferSheet: Boolean(sheet?.style && sheet?.lyrics) && !pasted,
+      },
+    });
+    chat.updated = Date.now();
+    saveMaestro();
+    renderMaestro();
+    return;
+  }
+  const useSheet = rhythm === "hum" ? false : (preferSheet || (Boolean(sheet?.style && sheet?.lyrics) && !pasted && !rewrite && !useReference));
+  const writable = rhythm === "hum" || Boolean(idea && humInstructionClient(idea, "") && !useSheet && !useReference);
+  if ((!idea && !lyrics && !maestroHum && !useReference && !(sheet?.style && sheet?.lyrics)) || maestroBusy) {
+    if ($("maestro-input").value.trim()) toast("问榜用发送。生成 demo 用麦克风哼唱、一首成品歌、上面的曲词，或一句做歌的要求。");
+    return;
+  }
+  const clock = maestroHum?.seconds ? humClock(maestroHum.seconds) : "";
+  const roleLabel = maestroHum ? (maestroHumRole === "band" ? "伴奏旋律" : "人声旋律") : "";
+  const lines = [];
+  if (useReference) lines.push(songLabel() ? `${songLabel()}，按整首做 cover` : "成品歌，按整首做 cover");
+  if (maestroHum) lines.push([clock && `哼唱 ${clock}`, roleLabel].filter(Boolean).join("，"));
+  if (lyrics) lines.push("歌词用我贴的这一段");
+  else if (useReference && idea) lines.push(idea);
+  else if (writable) lines.push(idea);
+  else if (!useReference && sheet?.style && sheet?.lyrics) lines.push(sheet.title ? `用《${sheet.title}》的曲风和歌词` : "用上面这份曲风和歌词");
+  else if (idea) lines.push(idea);
+  const note = lines.join("\n");
+  maestroBusy = true;
+  resizeMaestroInput();
+  if (chat.title === "新对话") chat.title = (idea || (useReference ? maestroSong.title : "") || sheet?.title || "哼唱参考").slice(0, 18);
+  chat.updated = Date.now();
+  chat.messages.push({ role: "user", content: note, hum: humNote(maestroHum, maestroHumRole) });
+  const pendingText = useReference
+    ? `正在听这首成品歌。作曲大师写提示词，作词大师写歌词，然后交给 Suno 做 cover。${maestroHum ? "你哼的那段会一起交过去。" : ""}`
+    : (rhythm === "hum" || ((rewrite || writable) && maestroHum)
+    ? "正在按这段哼唱的节奏配词，再交给 Suno。"
+    : (rewrite || writable)
+    ? "正在按这句写词，再交给 Suno。"
+    : (sheet?.style && sheet?.lyrics
+      ? `正在用${sheet.title ? `《${sheet.title}》` : "这份曲词"}生成${maestroHum ? "，人声跟着这段哼唱" : ""}。`
+      : (maestroHum ? "正在把这段哼唱交给 Suno。" : "正在做成一段 demo。")));
+  const pending = { role: "assistant", content: pendingText, pending: true, started: Date.now() };
+  chat.messages.push(pending);
+  renderMaestro();
+  startMaestroClock();
+  const hum = maestroHum;
+  try {
+    const response = await fetch("/api/maestro/demo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...enginePayload(),
+        idea: useSheet ? "" : idea,
+        lyrics: useSheet ? "" : lyrics,
+        hum,
+        humRole: maestroHumRole,
+        sheet,
+        preferSheet: useSheet,
+        rhythm,
+        fitHum: rhythm === "hum" || (useSheet && lyricsFollowHum(sheet)),
+        reference: useReference ? {
+          name: maestroSong.name,
+          mime: maestroSong.mime,
+          data: maestroSong.data,
+          title: maestroSong.title || "",
+          artist: maestroSong.artist || "",
+        } : undefined,
+      }),
+    });
+    const data = await readApi(response);
+    takeMaestroCredits(data);
+    if (!response.ok || data.error) throw new Error(data.error || "demo 没有生成");
+    paintVisitCount(data);
+    pending.pending = false;
+    pending.content = [data.caption, "下面是 Suno 的嵌入页"].filter(Boolean).join("。") + "。";
+    pending.demo = data.clips || [];
+    if (data.used?.lyrics) {
+      pending.lyricFile = { title: data.used.title || "歌词", lyrics: data.used.lyrics };
+    }
+    if (data.composed && data.used?.lyrics) {
+      pending.package = {
+        title: data.used.title || "",
+        style: data.used.style || "",
+        lyrics: data.used.lyrics,
+        forHum: useReference ? 0 : (maestroHum?.addedAt || 0),
+      };
+    }
+    if (!preferSheet && !rhythm) $("maestro-input").value = "";
+  } catch (error) {
+    pending.pending = false;
+    pending.content = error.message || "demo 没有生成";
+    pending.demo = [];
+    showMaestroBilling(error);
+  } finally {
+    stopMaestroClock();
+    maestroBusy = false;
+    chat.updated = Date.now();
+    saveMaestro();
+    renderMaestro();
+    $("maestro-input").focus();
+  }
+}
+
+async function sendMaestro() {
+  const input = $("maestro-input");
+  const message = input.value.trim();
+  if (!message || maestroBusy) return;
+  const chat = activeMaestro();
+  maestroBusy = true;
+  input.value = "";
+  resizeMaestroInput();
+  if (chat.title === "新对话") chat.title = message.slice(0, 18);
+  chat.updated = Date.now();
+  const attached = humNote(maestroHum, maestroHumRole);
+  const songLine = songLabel();
+  const spoken = [
+    message,
+    songLine ? `${songLine}是成品歌。生成时按整首写提示词和新词，原曲不传给 Suno。` : "",
+    attached && !/哼唱/.test(message) ? humContextLine(attached) : "",
+  ].filter(Boolean).join("\n");
+  chat.messages.push({ role: "user", content: spoken, hum: attached });
+  const pending = { role: "assistant", content: "", thinking: "正在看这句。", pending: true, started: Date.now() };
+  chat.messages.push(pending);
+  renderMaestro();
+  startMaestroClock();
+  try {
+    const response = await fetch("/api/maestro", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify({
+        ...enginePayload(),
+        message: spoken,
+        history: chat.messages.filter((item) => !item.pending && item !== pending && !/没有返回正文|这句没写成|Failed to fetch|Unexpected token|is not valid JSON|服务刚才没接住|连接断了|invalid_grant/i.test(item.content || "") && (item.role !== "assistant" || /[\u4e00-\u9fff]/.test(item.content || ""))).slice(0, -1).slice(-12).map((item) => ({
+          role: item.role,
+          content: [
+            item.package ? `${item.content}\n（已经做成《${item.package.title || "这首"}》。）` : item.content,
+            item.hum && !/哼唱/.test(item.content || "") ? humContextLine(item.hum) : "",
+          ].filter(Boolean).join("\n"),
+        })),
+        brief: chat.brief,
+        askCount: chat.askCount,
+        humSeconds: maestroHum?.seconds || 0,
+      }),
+    });
+    const data = await readMaestroStream(response, (event, payload) => {
+      appendMaestroTrace(pending, payload.text, event === "thought" ? "thought" : "note");
+    });
+    takeMaestroCredits(data);
+    pending.pending = false;
+    if (pending.thinkKind !== "thought") delete pending.thinking;
+    pending.content = data.reply || "好。";
+    if (data.package && maestroHum?.addedAt) data.package.forHum = maestroHum.addedAt;
+    pending.songs = data.songs || [];
+    pending.package = data.package || null;
+    pending.choices = Array.isArray(data.choices) ? data.choices : [];
+    if (data.package && maestroHum) {
+      const clock = maestroHum.seconds ? humClock(maestroHum.seconds) : "";
+      const role = maestroHumRole === "band" ? "伴奏" : "人声";
+      pending.content += `\n这段哼唱${clock ? ` ${clock}` : ""}还在。点「让${role}跟着这段哼唱」，就用这份曲词生成。`;
+    }
+    chat.brief = data.brief || chat.brief;
+    chat.askCount = Number(data.askCount) || 0;
+    if (data.package) {
+      showPackage({
+        title: data.package.title,
+        style: data.package.style,
+        exclude: data.package.exclude,
+        simple: data.package.simple,
+        lyrics: data.package.lyrics,
+        notes: data.package.notes,
+      }, { keepTitle: true });
+      if (data.package.referenceSong) $("ref-song").value = data.package.referenceSong;
+      if (data.package.referenceArtist) $("ref-artist").value = data.package.referenceArtist;
+    }
+  } catch (error) {
+    pending.pending = false;
+    const failed = String(error?.message || "");
+    pending.content = /Failed to fetch|NetworkError|Load failed|Unexpected token|not valid JSON|<html|invalid_grant/i.test(failed) || (failed && !/[\u4e00-\u9fff]/.test(failed))
+      ? "这句没答上来，再发一次。这句话已经放回输入框。"
+      : (failed || "没答上来，请再试一次。");
+    if (pending.thinkKind !== "thought") delete pending.thinking;
+    if (!input.value.trim()) input.value = message;
+    resizeMaestroInput();
+    pending.songs = [];
+    pending.package = null;
+    takeMaestroCredits(error);
+    showMaestroBilling(error);
+  } finally {
+    stopMaestroClock();
+    maestroBusy = false;
+    chat.updated = Date.now();
+    saveMaestro();
+    renderMaestro();
+    input.focus();
+  }
 }
 
 function switchLyricTab(tab) {
@@ -2514,22 +4503,57 @@ function switchLyricTab(tab) {
   });
 }
 
+function savedWorkspace() {
+  try {
+    const value = localStorage.getItem(WORKSPACE_KEY) || "";
+    return LEFT_WORKSPACES.has(value) ? value : "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberWorkspace(moduleKey) {
+  if (!LEFT_WORKSPACES.has(moduleKey)) return;
+  try { localStorage.setItem(WORKSPACE_KEY, moduleKey); } catch { /* 隐私模式写不进去 */ }
+}
+
 function switchWorkspace(moduleKey, options = {}) {
+  if (!LEFT_WORKSPACES.has(moduleKey) && moduleKey !== "account") moduleKey = "hot";
+  document.documentElement.removeAttribute("data-workspace");
   const previous = currentWorkspace;
   currentWorkspace = moduleKey;
+  rememberWorkspace(moduleKey);
   const enteringLyric = moduleKey === "lyric" && $("module-lyric").classList.contains("hidden");
-  ["hot", "composer", "lyric", "publish", "account"].forEach((key) => {
+  document.body.classList.toggle("maestro-on", moduleKey === "all");
+  if (moduleKey !== "all") $("maestro-history")?.classList.remove("is-open");
+  ["all", "hot", "composer", "lyric", "promo", "publish", "account"].forEach((key) => {
     const module = $("module-" + key);
-    if (module) module.classList.toggle("hidden", key !== moduleKey);
+    if (module) module.classList.toggle("hidden", key !== moduleKey || key === "promo");
     const on = key === moduleKey;
     const nav = $("nav-btn-" + key);
-    if (nav) nav.className = `nav-btn w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all ${on ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`;
+    if (nav) nav.className = `nav-btn${key === "promo" ? " hidden" : ""} w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-semibold transition-all ${on ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`;
     const mobile = $("m-nav-" + key);
-    if (mobile) mobile.className = `m-nav-btn flex-1 py-2 ${on ? "text-orange-600" : "text-slate-400"}`;
+    if (mobile) mobile.className = `m-nav-btn${key === "promo" ? " hidden" : ""} flex-1 py-2 ${on ? "text-orange-600" : "text-slate-400"}`;
   });
   $("open-account")?.classList.toggle("is-on", moduleKey === "account");
   if (enteringLyric) switchLyricTab("editor");
-  if (moduleKey === "publish" && window.bootPublish) window.bootPublish();
+  if (moduleKey === "all") renderMaestro();
+  if (moduleKey === "promo") {
+    if (window.bootPromo) window.bootPromo();
+    else {
+      document.addEventListener("DOMContentLoaded", () => {
+        if (currentWorkspace === "promo" && window.bootPromo) window.bootPromo();
+      }, { once: true });
+    }
+  }
+  if (moduleKey === "publish") {
+    if (window.bootPublish) window.bootPublish();
+    else {
+      document.addEventListener("DOMContentLoaded", () => {
+        if (currentWorkspace === "publish" && window.bootPublish) window.bootPublish();
+      }, { once: true });
+    }
+  }
   if (!options.silent) {
     const accountPaths = ["/account", "/login", "/pricing"];
     const onAccountPath = accountPaths.includes(location.pathname);
@@ -2538,6 +4562,8 @@ function switchWorkspace(moduleKey, options = {}) {
       history.pushState({ workspace: "account" }, "", "/account");
     } else if (moduleKey !== "account" && onAccountPath) {
       history.pushState({ workspace: moduleKey }, "", "/");
+    } else if (LEFT_WORKSPACES.has(moduleKey)) {
+      history.replaceState({ workspace: moduleKey }, "", `${location.pathname}${location.search}`);
     }
   }
   window.scrollTo(0, 0);
@@ -2548,7 +4574,25 @@ function switchWorkspace(moduleKey, options = {}) {
 
 function openAccount() {
   switchWorkspace("account");
-  if (!accountUser) setAccountError("积分不够。登录后可以购买积分，或开通会员。");
+  if (!accountUser) setAccountError("请先登录。登录后可以购买积分，或开通会员。");
+}
+
+function renderLoginGuides() {
+  const show = accountResolved && !accountUser;
+  $("composer-login-guide")?.classList.toggle("hidden", !show);
+  $("lyric-login-guide")?.classList.toggle("hidden", !show);
+}
+
+function ensureAccount(message) {
+  if (!accountResolved) {
+    toast("正在确认登录状态…");
+    return false;
+  }
+  if (!accountUser) {
+    requireAccount(message || "请先登录后再使用。注册就有 50 积分，登录后积分和会员跟着账号走。");
+    return false;
+  }
+  return true;
 }
 
 async function billingRequest(path, body) {
@@ -2644,17 +4688,18 @@ function renderIdentity() {
   const planName = PLAN_NAMES[billingSnapshot.plan] || "";
   const active = Boolean(accountUser && billingSnapshot.subscriptionStatus === "active" && planName);
   const meta = $("account-meta");
-  if (meta) meta.textContent = accountUser ? `${active ? `${planName} · ` : ""}${userState.credits} 积分` : "会员与积分";
+  if (meta) meta.textContent = accountUser ? `${active ? `${planName} · ` : ""}${userState.credits} 积分` : "登录后使用会员";
   const action = $("account-side-action");
   if (action) {
     if (!accountUser && !hint) action.textContent = "登录";
-    else if (!accountUser) action.textContent = "已登录";
+    else if (!accountUser) action.textContent = "登录";
     else if (active) action.textContent = planName;
     else if (billingSnapshot.subscriptionStatus === "trialing") action.textContent = "试用中";
     else action.textContent = "未订阅";
   }
-  if ($("mobile-credits")) $("mobile-credits").textContent = String(userState.credits);
-  if ($("account-credits")) $("account-credits").textContent = String(userState.credits);
+  if ($("mobile-credits")) $("mobile-credits").textContent = accountUser ? String(userState.credits) : "登录";
+  if ($("account-credits")) $("account-credits").textContent = String(accountUser ? userState.credits : 0);
+  renderLoginGuides();
 }
 
 function formatMoney(cents, currency = "usd") {
@@ -2745,21 +4790,119 @@ function setAccountMode(mode) {
   setAccountError("");
 }
 
+let sunoBinding = { connected: false, status: "login" };
+
+function renderSunoBinding() {
+  const status = $("suno-binding-status");
+  const copy = $("suno-binding-copy");
+  const bind = $("suno-bind");
+  const check = $("suno-check");
+  const unbind = $("suno-unbind");
+  if (!status || !bind) return;
+  const loggedIn = Boolean(accountUser);
+  const connected = loggedIn && sunoBinding.connected && sunoBinding.status !== "expired";
+  bind.classList.toggle("hidden", connected);
+  check.classList.toggle("hidden", !loggedIn || sunoBinding.status === "disconnected" || sunoBinding.status === "login");
+  unbind.classList.toggle("hidden", !loggedIn || sunoBinding.status === "disconnected" || sunoBinding.status === "login");
+  bind.disabled = false;
+  if (!loggedIn) {
+    status.textContent = "未绑定";
+    status.className = "mt-2 text-sm font-semibold text-slate-700";
+    if (copy) copy.textContent = "登录本站账号后，绑定你自己的 Suno。每个本站账号单独保存，不会全站共用同一个 Suno。";
+    return;
+  }
+  const mine = accountUser.email || accountUser.name || "当前账号";
+  if (sunoBinding.status === "connected") {
+    const who = sunoBinding.name || sunoBinding.email || "Suno 账号";
+    status.textContent = `已连接 · ${who} · 属于 ${mine}`;
+    status.className = "mt-2 text-sm font-semibold text-emerald-700";
+    if (copy) copy.textContent = `Suno 只记在本站账号 ${mine} 上。换一个本站账号要各自再绑，不会共用这一个 Suno。积分从你的 Suno 里扣。`;
+    return;
+  }
+  if (sunoBinding.status === "unknown") {
+    const who = sunoBinding.name || sunoBinding.email || "Suno 账号";
+    status.textContent = `已绑定 · ${who} · 属于 ${mine} · 暂时没法向 Suno 确认`;
+    status.className = "mt-2 text-sm font-semibold text-amber-700";
+    if (copy) copy.textContent = `这条绑定只属于本站账号 ${mine}。`;
+    return;
+  }
+  if (sunoBinding.status === "expired") {
+    status.textContent = `授权过期了 · ${mine} 需要重新绑定`;
+    status.className = "mt-2 text-sm font-semibold text-red-600";
+    if (copy) copy.textContent = `本站账号 ${mine} 的 Suno 授权过期了。重新绑定一次即可，仍然只属于这个账号。`;
+    return;
+  }
+  status.textContent = `未绑定 · ${mine}`;
+  status.className = "mt-2 text-sm font-semibold text-slate-700";
+  if (copy) copy.textContent = `用你的 Suno 登录并授权。绑定只记在本站账号 ${mine} 上，别的账号看不到，也不会拿去生成。`;
+}
+
+function startSunoBind() {
+  if (!accountUser) {
+    requireAccount("请先登录本站账号，再绑定 Suno");
+    return;
+  }
+  location.href = "/api/suno/oauth/start";
+}
+
+async function loadSunoBinding(live) {
+  if (!accountUser) {
+    sunoBinding = { connected: false, status: "login" };
+    renderSunoBinding();
+    return;
+  }
+  const check = $("suno-check");
+  if (live && check) check.disabled = true;
+  try {
+    const response = await fetch(`/api/suno/status${live ? "?live=1" : ""}`, { cache: "no-store" });
+    const data = await response.json().catch(() => ({}));
+    sunoBinding = data && typeof data === "object" ? data : { connected: false, status: "disconnected" };
+    if (live) toast(sunoBinding.status === "connected" ? "Suno 连接正常" : (sunoBinding.status === "expired" ? "Suno 授权已过期" : "暂时没法确认 Suno 连接"));
+  } catch {
+    if (sunoBinding.connected) sunoBinding = { ...sunoBinding, status: "unknown" };
+  } finally {
+    if (check) check.disabled = false;
+    renderSunoBinding();
+  }
+}
+
+async function unbindSuno() {
+  const button = $("suno-unbind");
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch("/api/suno/unbind", { method: "POST" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "没有解除");
+    sunoBinding = { connected: false, status: "disconnected" };
+    toast("已解除 Suno 绑定");
+  } catch (error) {
+    toast(error.message || "没有解除");
+  } finally {
+    if (button) button.disabled = false;
+    renderSunoBinding();
+  }
+}
+
 function applyAccountUser(user) {
   accountResolved = true;
   accountUser = user || null;
   writeAccountHint(accountUser);
   if (!accountUser) {
-    const saved = Number(localStorage.getItem("sm-credits") || 50);
-    userState.credits = Number.isFinite(saved) ? saved : 50;
+    sunoBinding = { connected: false, status: "login" };
+    renderSunoBinding();
+    userState.credits = 0;
+    try { localStorage.removeItem("sm-credits"); } catch { /* 隐私模式清不掉也没关系 */ }
     billingSnapshot = { subscriptionStatus: "none", plan: "", billingInterval: "" };
     updateCreditsUI();
     renderAccount();
+    renderLoginGuides();
     return;
   }
   updateCreditsUI();
   renderAccount();
+  renderLoginGuides();
   syncBillingStatus();
+  loadSunoBinding(false);
 }
 
 async function loadAccount() {
@@ -2886,6 +5029,7 @@ async function syncBillingStatus() {
 }
 
 function checkAndDeduct(amount) {
+  if (!ensureAccount("请先登录后再使用。注册就有 50 积分，登录后积分和会员跟着账号走。")) return false;
   if (userState.credits < amount) {
     toast(`积分不足，需要 ${amount}`);
     openAccount();
@@ -2897,18 +5041,39 @@ function checkAndDeduct(amount) {
 }
 
 function refund(amount) {
+  if (!accountUser) return;
   userState.credits += amount;
   updateCreditsUI();
 }
 
 function updateCreditsUI() {
-  if (!accountUser) {
-    try { localStorage.setItem("sm-credits", String(userState.credits)); } catch { /* 隐私模式写不进去 */ }
-  }
   renderIdentity();
 }
 
+function applyServerCredits(credits) {
+  const next = Number(credits);
+  if (!Number.isFinite(next)) return;
+  userState.credits = next;
+  updateCreditsUI();
+}
+
+window.applyServerCredits = applyServerCredits;
+window.openAccount = openAccount;
+window.requireAccount = requireAccount;
+window.ensureAccount = ensureAccount;
+
+function updateLyricCount() {
+  const node = $("lyric-count");
+  const field = $("composer-lyrics-rich");
+  if (!node || !field) return;
+  const length = field.value.length;
+  node.textContent = `${length}/5000`;
+  node.classList.toggle("text-red-600", length > 5000);
+  node.classList.toggle("text-slate-400", length <= 5000);
+}
+
 function updatePromptCounts() {
+  updateLyricCount();
   for (const [field, count, limit] of PROMPT_LIMITS) {
     const node = $(count);
     if (!node || !$(field)) continue;
@@ -3205,6 +5370,10 @@ function stopAllAuditions() {
     if (text) text.textContent = text.dataset.default || "试听";
     if (wave) wave.classList.add("hidden");
   });
+  document.querySelectorAll("[data-maestro-listen].is-on").forEach((btn) => {
+    btn.classList.remove("is-on");
+    btn.textContent = "试听";
+  });
   $("global-player-bar").classList.add("translate-y-full");
   document.body.classList.remove("player-open");
 }
@@ -3235,3 +5404,4 @@ function toast(message) {
 
 bind();
 boot();
+showChatHum();

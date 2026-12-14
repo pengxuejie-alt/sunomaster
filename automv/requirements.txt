@@ -1,0 +1,9 @@
+google-genai
+fal-client
+librosa
+pydub
+requests
+pydantic
+python-dotenv
+numpy
+soundfile
